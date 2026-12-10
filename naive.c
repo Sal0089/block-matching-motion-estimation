@@ -9,15 +9,33 @@
 
 // Using values described as "typical" in Wikipedia
 #define DIM_MACRO_BLOCK   16
-#define DIM_SEARCH_WINDOW 7
+#define DIM_SEARCH_WINDOW 16
 #define STANDARD          0
 #define BILINEAR          1
+#define CHANNELS          3
 
 // Motion Vector struct
 typedef struct {
     int x;
     int y;
 } MotionVector;
+
+unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height) {
+    unsigned char* gray_frame = malloc(width * height);
+    if (!gray_frame) {
+        fprintf(stderr, "Error during dynamic allocation of gray_frame\n");
+        return NULL;
+    }
+
+    for (int i = 0; i < width * height; i++) {
+        int r = rgb_frame[i * 3];
+        int g = rgb_frame[i * 3 + 1];
+        int b = rgb_frame[i * 3 + 2];
+        gray_frame[i] = (unsigned char)(0.299f * r + 0.587f * g + 0.114f * b);
+        // luminance formula
+    }
+    return gray_frame;
+}
 
 // Utility function used to print the motion vectors
 void print_motion_vectors(const MotionVector *motion_vectors, int blocks_x, int blocks_y) {
@@ -42,7 +60,7 @@ int clamping(int coordinate, int max_len) {
 
 // NON MIA - PROPOSTA DI CLAUDE MIGLIORARE L'OUTPUT (cambia di poco) 
 // Performs bilinear interpolation at sub-pixel coordinates (target_x, target_y)
-float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height) {
+float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height, int channel) {
     // Clamps floating-point coordinates within image boundaries
     if (target_x < 0.0f) {
         target_x = 0.0f;
@@ -67,8 +85,8 @@ float bilinear_interpolation(unsigned char *frame, float target_x, float target_
     float weight_y = target_y - (float)top_y;
 
     // Horizontal linear interpolations along the top and bottom rows
-    float interpolated_top    = (1.0f - weight_x) * (float)frame[top_y * width + left_x]    + weight_x * (float)frame[top_y * width + right_x];
-    float interpolated_bottom = (1.0f - weight_x) * (float)frame[bottom_y * width + left_x] + weight_x * (float)frame[bottom_y * width + right_x];
+    float interpolated_top    = (1.0f - weight_x) * (float)frame[(top_y * width + left_x) * CHANNELS + channel]    + weight_x * (float)frame[(top_y * width + right_x) * CHANNELS + channel];
+    float interpolated_bottom = (1.0f - weight_x) * (float)frame[(bottom_y * width + left_x) * CHANNELS + channel] + weight_x * (float)frame[(bottom_y * width + right_x) * CHANNELS + channel];
 
     // Vertical linear interpolation between the two horizontal results
     return (1.0f - weight_y) * interpolated_top + weight_y * interpolated_bottom;
@@ -100,7 +118,7 @@ float compute_mad(unsigned char *frame0, unsigned char *frame1, int bx, int by, 
 double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int width, int height) {
     // Calculate SSE
     double sse = 0.0;
-    size_t num_pixels = (size_t)width * height;
+    size_t num_pixels = (size_t)width * height * CHANNELS;
     for (size_t i = 0; i < num_pixels; i++) {
         double diff = (double)interp_frame[i] - (double)true_frame[i];
         sse += diff * diff;
@@ -144,28 +162,30 @@ void warping(unsigned char *start_frame, unsigned char * end_frame, MotionVector
         for (x = 0; x < width; x++) {
             bx = x / DIM_MACRO_BLOCK; 
             MotionVector motion_vector = motion_vectors[by * blocks_x + bx];
-            
-            // Extracts pixel intensities from the frames
-            float p0, p1, blended;
-            int rounded;
-            if (mode == STANDARD) {
-                // Computes motion-compensated coordinates for start and end frames at time t, clamped to image bounds
-                int compensated_x0 = clamping((int)roundf(x - t * motion_vector.x), width);
-                int compensated_y0 = clamping((int)roundf(y - t * motion_vector.y), height);
-                int compensated_x1 = clamping((int)roundf(x + (1.0f - t) * motion_vector.x), width);
-                int compensated_y1 = clamping((int)roundf(y + (1.0f - t) * motion_vector.y), height);
-                p0 = (float)start_frame[compensated_y0 * width + compensated_x0];
-                p1 = (float)end_frame[compensated_y1 * width + compensated_x1];
-            } else if (mode == BILINEAR) {
-                // Bilinear approach
-                p0 = bilinear_interpolation(start_frame, x - t * (float)motion_vector.x, y - t * (float)motion_vector.y, width, height);
-                p1 = bilinear_interpolation(end_frame,   x + (1.0f - t) * (float)motion_vector.x, y + (1.0f - t) * (float)motion_vector.y, width, height);
-            }
+            //for each channel color
+            for(int c = 0; c < CHANNELS; c++){
+                // Extracts pixel intensities from the frames
+                float p0, p1, blended;
+                int rounded;
+                if (mode == STANDARD) {
+                    // Computes motion-compensated coordinates for start and end frames at time t, clamped to image bounds
+                    int compensated_x0 = clamping((int)roundf(x - t * motion_vector.x), width);
+                    int compensated_y0 = clamping((int)roundf(y - t * motion_vector.y), height);
+                    int compensated_x1 = clamping((int)roundf(x + (1.0f - t) * motion_vector.x), width);
+                    int compensated_y1 = clamping((int)roundf(y + (1.0f - t) * motion_vector.y), height);
+                    p0 = (float)start_frame[(compensated_y0 * width + compensated_x0) * CHANNELS + c];
+                    p1 = (float)end_frame[(compensated_y1 * width + compensated_x1) * CHANNELS + c];
+                } else if (mode == BILINEAR) {
+                    // Bilinear approach
+                    p0 = bilinear_interpolation(start_frame, x - t * (float)motion_vector.x, y - t * (float)motion_vector.y, width, height, c);
+                    p1 = bilinear_interpolation(end_frame,   x + (1.0f - t) * (float)motion_vector.x, y + (1.0f - t) * (float)motion_vector.y, width, height, c);
+                }
 
-            // Weighted sum of the pixels with t as weight
-            blended = (1.0f - t) * p0 + t * p1;
-            rounded = (int)(blended + 0.5f);
-            output_buffer[y * width + x] = (unsigned char)clamping(rounded, 256);
+                // Weighted sum of the pixels with t as weight
+                blended = (1.0f - t) * p0 + t * p1;
+                rounded = (int)(blended + 0.5f);
+                output_buffer[(y * width + x) * CHANNELS + c] = (unsigned char)clamping(rounded, 256);
+            }
         }
     }
 }
@@ -174,14 +194,14 @@ int main(int argc, char** argv) {
     int width0, width1, height0, height1, channels0, channels1; 
 
     // Loads the frames
-    unsigned char *starting_frame = stbi_load("frames/frame09.png", &width0, &height0, &channels0, 1);
+    unsigned char *starting_frame = stbi_load("frames/frame0.png", &width0, &height0, &channels0, CHANNELS);
     if (!starting_frame) {
         fprintf(stderr, "Error loading starting frame\n");
         return 1;
     }
     printf("Starting frame loaded: %dx%d with %d channels\n", width0, height0, channels0);
     
-    unsigned char *true_frame = stbi_load("frames/frame10.png", &width1, &height1, &channels1, 1);
+    unsigned char *true_frame = stbi_load("frames/frame1.png", &width1, &height1, &channels1, CHANNELS);
     if (!true_frame) {
         fprintf(stderr, "Error loading ground truth frame\n");
         stbi_image_free(starting_frame);
@@ -189,7 +209,7 @@ int main(int argc, char** argv) {
     }
     printf("Ground Truth frame loaded: %dx%d with %d channels\n", width1, height1, channels1);
 
-    unsigned char *ending_frame = stbi_load("frames/frame11.png", &width1, &height1, &channels1, 1);
+    unsigned char *ending_frame = stbi_load("frames/frame2.png", &width1, &height1, &channels1, CHANNELS);
     if (!ending_frame) {
         fprintf(stderr, "Error loading ending frame\n");
         stbi_image_free(starting_frame);
@@ -220,13 +240,28 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    unsigned char *gray0 = rgb_to_gray(starting_frame, width0, height0);
+    unsigned char *gray2 = rgb_to_gray(ending_frame, width0, height0);
+    if (gray0 == NULL || gray2 == NULL) {
+        fprintf(stderr, "Error converting frames to grayscale\n");
+        free(gray0);
+        free(gray2);
+        free(motion_vectors);
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        return 1;
+}
+
     // Execute Block Matching Motion Estimation
-    block_matching(starting_frame, ending_frame, motion_vectors, width0, height0);
+    block_matching(gray0, gray2, motion_vectors, width0, height0);
+    free(gray0);
+    free(gray2);
     // Checks the ouput of block_matching()
     // print_motion_vectors(motion_vectors, blocks_x, blocks_y);
 
     // Execute Motion Compensations (Backward Warping)
-    unsigned char *output_frame = malloc(sizeof(unsigned char) * (size_t)width0 * height0);
+    unsigned char *output_frame = malloc(sizeof(unsigned char) * (size_t)width0 * height0 * CHANNELS);
     if (output_frame == NULL) {
         fprintf(stderr, "Error during dynamic allocation of output_frame buffer\n");
         stbi_image_free(starting_frame);
@@ -242,14 +277,14 @@ int main(int argc, char** argv) {
     // Calculates and prints PSNR between generated frame and ground truth
     psnr = compute_psnr(output_frame, true_frame, width0, height0);
     printf("The PSNR between the standard interpolated frame and ground truth is: %f\n", psnr);
-    stbi_write_png("frames/frame10_standard.png", width0, height0, 1, output_frame, width0);
+    stbi_write_png("frames/frame1_standard.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
 
     // BILINEAR TEST:
     warping(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0, BILINEAR);
     // Calculates and prints PSNR between generated frame and ground truth
     psnr = compute_psnr(output_frame, true_frame, width0, height0);
     printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);
-    stbi_write_png("frames/frame10_bilinear.png", width0, height0, 1, output_frame, width0);
+    stbi_write_png("frames/frame1_bilinear.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
 
     // Frees memory allocated for frames and motion vectors
     free(motion_vectors);
