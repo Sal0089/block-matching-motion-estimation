@@ -20,7 +20,7 @@ unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height
     return gray_frame;
 }
 
-// Utility function used to print the motion vectors
+// Utility function that can be used to print the motion vectors from the motion field generated after block matching
 void print_motion_vectors(const MotionVector *motion_vectors, int blocks_x, int blocks_y) {
     for (int by = 0; by < blocks_y; by++) {
         for (int bx = 0; bx < blocks_x; bx++) {
@@ -41,7 +41,6 @@ int clamping(int coordinate, int max_len) {
     }
 }
 
-// NON MIA - PROPOSTA DI CLAUDE MIGLIORARE L'OUTPUT (cambia di poco) 
 // Performs bilinear interpolation at sub-pixel coordinates (target_x, target_y)
 float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height, int channel) {
     // Clamps floating-point coordinates within image boundaries
@@ -76,7 +75,7 @@ float bilinear_interpolation(unsigned char *frame, float target_x, float target_
 }
 
 // Evaluation function (Mean Absolute Difference)
-float compute_mad(unsigned char *frame0, unsigned char *frame1, int bx, int by, int dx, int dy, int width, int height) {
+int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, int dx, int dy, int width, int height) {
     int abs_dif = 0;
     // Computes absolute difference
     for (int j = 0; j < DIM_MACRO_BLOCK; j++) {
@@ -94,7 +93,7 @@ float compute_mad(unsigned char *frame0, unsigned char *frame1, int bx, int by, 
             abs_dif += abs(p0 - p1);
         }
     }
-    return (float)abs_dif / (float)(DIM_MACRO_BLOCK * DIM_MACRO_BLOCK);
+    return abs_dif;
 }
 
 // Function used to estimate PSNR between output interpolated frame and ground truth from the dataset, to determine the quality of the output
@@ -112,19 +111,18 @@ double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int 
 
 // Naive implementation of Block Matching Motion Estimation, based on the Exhaustive Search algorithm 
 void block_matching(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
-    float current_mad;
-    float min_mad;
+    int current_sad, min_sad;
     int bx, by, dx, dy;
     int motion_vectors_idx = 0;
 
     for (by = 0; by < height; by += DIM_MACRO_BLOCK) {
         for (bx = 0; bx < width; bx += DIM_MACRO_BLOCK) {
-            min_mad = FLT_MAX;
+            min_sad = FLT_MAX;
             for (dy = -DIM_SEARCH_WINDOW; dy <= DIM_SEARCH_WINDOW; dy++) {
                 for (dx = -DIM_SEARCH_WINDOW; dx <= DIM_SEARCH_WINDOW; dx++) {
-                    current_mad = compute_mad(curr_frame, next_frame, bx, by, dx, dy, width, height);
-                    if (current_mad < min_mad) {
-                        min_mad = current_mad;
+                    current_sad = compute_sad(curr_frame, next_frame, bx, by, dx, dy, width, height);
+                    if (current_sad < min_sad) {
+                        min_sad = current_sad;
                         motion_vectors[motion_vectors_idx].x = dx;
                         motion_vectors[motion_vectors_idx].y = dy;
                     }
@@ -136,7 +134,7 @@ void block_matching(unsigned char *curr_frame, unsigned char *next_frame, Motion
 }
 
 // Naive implementation of Motion Compensation (Warping) 
-void warping(unsigned char *start_frame, unsigned char * end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height, int mode) {
+void warping(unsigned char *start_frame, unsigned char * end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
     float t = 0.5f;
     int x, y, bx, by;
     int blocks_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK; // Use "ceil" logic
@@ -150,20 +148,8 @@ void warping(unsigned char *start_frame, unsigned char * end_frame, MotionVector
                 // Extracts pixel intensities from the frames
                 float p0, p1, blended;
                 int rounded;
-                if (mode == STANDARD) {
-                    // Computes motion-compensated coordinates for start and end frames at time t, clamped to image bounds
-                    int compensated_x0 = clamping((int)roundf(x - t * motion_vector.x), width);
-                    int compensated_y0 = clamping((int)roundf(y - t * motion_vector.y), height);
-                    int compensated_x1 = clamping((int)roundf(x + (1.0f - t) * motion_vector.x), width);
-                    int compensated_y1 = clamping((int)roundf(y + (1.0f - t) * motion_vector.y), height);
-                    p0 = (float)start_frame[(compensated_y0 * width + compensated_x0) * CHANNELS + c];
-                    p1 = (float)end_frame[(compensated_y1 * width + compensated_x1) * CHANNELS + c];
-                } else if (mode == BILINEAR) {
-                    // Bilinear approach
-                    p0 = bilinear_interpolation(start_frame, x - t * (float)motion_vector.x, y - t * (float)motion_vector.y, width, height, c);
-                    p1 = bilinear_interpolation(end_frame,   x + (1.0f - t) * (float)motion_vector.x, y + (1.0f - t) * (float)motion_vector.y, width, height, c);
-                }
-
+                p0 = bilinear_interpolation(start_frame, x - t * (float)motion_vector.x, y - t * (float)motion_vector.y, width, height, c);
+                p1 = bilinear_interpolation(end_frame,   x + (1.0f - t) * (float)motion_vector.x, y + (1.0f - t) * (float)motion_vector.y, width, height, c);
                 // Weighted sum of the pixels with t as weight
                 blended = (1.0f - t) * p0 + t * p1;
                 rounded = (int)(blended + 0.5f);

@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
         stbi_image_free(true_frame);
         stbi_image_free(ending_frame);
         return 1;
-}
+    }
 
     // Execute Block Matching Motion Estimation
     block_matching(gray0, gray2, motion_vectors, width0, height0);
@@ -91,18 +91,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // STANDARD TEST:
-    double psnr;
-    warping(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0, STANDARD);
+    // WARPING TEST:
+    warping(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0);
     // Calculates and prints PSNR between generated frame and ground truth
-    psnr = compute_psnr(output_frame, true_frame, width0, height0);
-    printf("The PSNR between the standard interpolated frame and ground truth is: %f\n", psnr);
-    stbi_write_png("frames/frame1_standard.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
-
-    // BILINEAR TEST:
-    warping(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0, BILINEAR);
-    // Calculates and prints PSNR between generated frame and ground truth
-    psnr = compute_psnr(output_frame, true_frame, width0, height0);
+    double psnr = compute_psnr(output_frame, true_frame, width0, height0);
     printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);
     stbi_write_png("frames/frame1_bilinear.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
 

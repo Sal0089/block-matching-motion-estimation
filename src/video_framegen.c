@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
         block_matching(prev_gray, curr_gray, motion_vectors, width, height);
 
         // generating middle interpolated frame
-        warping(prev_frame, curr_frame, motion_vectors, interp_frame, width, height, BILINEAR);
+        warping(prev_frame, curr_frame, motion_vectors, interp_frame, width, height);
 
         // writing in output the previous and newly generated frame
         fwrite(prev_frame, 1, frame_size, pipe_out);

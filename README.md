@@ -1,3 +1,14 @@
+# BLOCK MATCHING ESTIMATION AND BACKWARD WARPING
+
+## INDICE
+* [**Implementazione naive con il linguaggio C**](#implementazione-naive-con-il-linguaggio-c)
+* [**Implementazione naive con CUDA C**](#implementazione-naive-con-cuda-c)
+
+## Implementazione naive con il linguaggio C
+## Implementazione naive con CUDA C
+
+
+## MESSAGGIO DA PARTE DI DAVIDE
 Ciao Sasà, 
 originariamente avevo pensato al progetto per lavorare su
 video (che non sono altro che una sequenza di immagini),
