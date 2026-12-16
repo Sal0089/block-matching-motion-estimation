@@ -3,7 +3,7 @@ setlocal
 
 :: Configurazione compilatore
 set CC=gcc
-set CFLAGS=-I. -Ialgorithms -Ilibs
+set CFLAGS=-O2 -I. -Ialgorithms -Ilibs
 
 :: Percorsi
 set ALGO_DIR=algorithms
@@ -67,7 +67,7 @@ exit /b 0
 
 :build_img
 echo [CC] Compilazione %SRC_DIR%\image_framegen.c ...
-%CC% %CFLAGS% "%SRC_DIR%\image_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\image_framegen.exe"
+%CC% %CFLAGS% "%SRC_DIR%\old\image_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\image_framegen.exe"
 if errorlevel 1 (
     echo [ERRORE] Compilazione di image_framegen.c fallita.
     exit /b 1

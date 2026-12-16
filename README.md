@@ -5,7 +5,12 @@
 * [**Implementazione naive con CUDA C**](#implementazione-naive-con-cuda-c)
 
 ## Implementazione naive con il linguaggio C
+
+### Risultati 
+
 ## Implementazione naive con CUDA C
+
+### Risultati e confronto con la baseline sequenziale
 
 
 ## MESSAGGIO DA PARTE DI DAVIDE

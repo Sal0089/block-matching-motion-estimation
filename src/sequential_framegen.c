@@ -3,13 +3,13 @@
 #include <string.h>
 #include "algorithms/motion_interp.h"
 
-// Su Windows popen/pclose hanno il prefisso underscore
+// On Windows popen/pclose start with "_"
 #ifdef _WIN32
 #define popen _popen
 #define pclose _pclose
 #endif
 
-// utility function to get video dimensions using ffprobe
+// Utility function to get video dimensions using ffprobe
 int get_video_dimensions(const char *filename, int *width, int *height) {
     char cmd[512];
     snprintf(cmd, sizeof(cmd), "ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 \"%s\"", filename);
@@ -24,14 +24,14 @@ int get_video_dimensions(const char *filename, int *width, int *height) {
 
 int main(int argc, char** argv) {
 
-    const char *input_path = "frames/test_vid30fps.mp4";
-    const char *output_path = "frames/test_vid60fps.mp4";
+    const char *input_path = "data/test_vid30fps.mp4";
+    const char *output_path = "data/test_vid60fps.mp4";
     int width = 0, height = 0;
 
     if(get_video_dimensions(input_path, &width, &height) == 0) {
         fprintf(stderr, "Error loading video dimensions\n");
         return 1;
-    } 
+    }
     
     if (width <= 0 || height <= 0) {
         fprintf(stderr, "Invalid video dimensions\n");
@@ -40,11 +40,11 @@ int main(int argc, char** argv) {
 
     size_t frame_size = (size_t)width * height * CHANNELS;
 
-    // decoding video
+    // Decoding video
     char cmd_in[512];
     snprintf(cmd_in, sizeof(cmd_in), "ffmpeg -i \"%s\" -f image2pipe -pix_fmt rgb24 -vcodec rawvideo -", input_path);
 
-    // encoding video ror 60fps
+    // Encoding video ror 60fps
     char cmd_out[512];
     snprintf(cmd_out, sizeof(cmd_out), "ffmpeg -y -f rawvideo -vcodec rawvideo -pix_fmt rgb24 -s %dx%d -r 60 -i - -c:v libx264 -pix_fmt yuv420p -crf 18 -preset fast \"%s\"", width, height, output_path);
 
@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Converte subito in scala di grigi il primo frame
+    // Converts first frame from RGB to grayscale
     unsigned char *prev_gray = rgb_to_gray(prev_frame, width, height);
     if (!prev_gray) {
         fprintf(stderr, "Error in grayscale conversion\n");
@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
 
     long frame_count = 0;
 
-    // now reading in loop
+    // Now reading in loop
     while (fread(curr_frame, 1, frame_size, pipe_in) == frame_size) {
         unsigned char *curr_gray = rgb_to_gray(curr_frame, width, height);
         if (!curr_gray) {
@@ -98,13 +98,13 @@ int main(int argc, char** argv) {
             break;
         }
 
-        // motion estimation between previous and current frame
+        // Motion estimation between previous and current frame
         block_matching(prev_gray, curr_gray, motion_vectors, width, height);
 
-        // generating middle interpolated frame
+        // Generating middle interpolated frame
         warping(prev_frame, curr_frame, motion_vectors, interp_frame, width, height);
 
-        // writing in output the previous and newly generated frame
+        // Writing in output the previous and newly generated frame
         fwrite(prev_frame, 1, frame_size, pipe_out);
         fwrite(interp_frame, 1, frame_size, pipe_out);
 
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // writes last frame
+    // Writes last frame
     fwrite(prev_frame, 1, frame_size, pipe_out);
     printf("\n Frame generation completed! Total original frames processed: %ld\n", frame_count + 1);
 

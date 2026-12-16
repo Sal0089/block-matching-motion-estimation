@@ -110,7 +110,7 @@ double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int 
 }
 
 // Naive implementation of Block Matching Motion Estimation, based on the Exhaustive Search algorithm 
-void block_matching(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
+void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
     int current_sad, min_sad;
     int bx, by, dx, dy;
     int motion_vectors_idx = 0;
@@ -134,7 +134,7 @@ void block_matching(unsigned char *curr_frame, unsigned char *next_frame, Motion
 }
 
 // Naive implementation of Motion Compensation (Warping) 
-void warping(unsigned char *start_frame, unsigned char * end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
+void warping_cpu(unsigned char *start_frame, unsigned char * end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
     float t = 0.5f;
     int x, y, bx, by;
     int blocks_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK; // Use "ceil" logic

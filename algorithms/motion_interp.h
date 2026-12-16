@@ -20,7 +20,7 @@ int clamping(int coordinate, int max_len);
 float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height, int channel);
 int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, int dx, int dy, int width, int height);
 double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int width, int height);
-void block_matching(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height);
-void warping(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height);
+void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height);
+void warping_cpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height);
 
 #endif
