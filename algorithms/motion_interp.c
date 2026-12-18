@@ -4,8 +4,6 @@
 #include <limits.h>
 #include "motion_interp.h"
 
-#define LAMBDA_PENALTY 4
-
 unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height) {
     unsigned char* gray_frame = malloc(width * height);
     if (!gray_frame) {
@@ -113,13 +111,12 @@ double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int 
 
 // Naive implementation of Block Matching Motion Estimation, based on the Exhaustive Search algorithm 
 void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
-    int blocks_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
     int bx, by, dx, dy;
-    int motion_vectors_idx = 0;
+    int blocks_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
 
     for (by = 0; by < height; by += DIM_MACRO_BLOCK) {
         for (bx = 0; bx < width; bx += DIM_MACRO_BLOCK) {
-            int best_cost = INT_MAX;
+            int best_sad = INT_MAX;
             int best_dist = INT_MAX;
             int best_dx = 0;
             int best_dy = 0;
@@ -127,15 +124,11 @@ void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, Mo
             for (dy = -DIM_SEARCH_WINDOW; dy <= DIM_SEARCH_WINDOW; dy++) {
                 for (dx = -DIM_SEARCH_WINDOW; dx <= DIM_SEARCH_WINDOW; dx++) {
                     int sad = compute_sad(curr_frame, next_frame, bx, by, dx, dy, width, height);
-                    int penalty = LAMBDA_PENALTY * (abs(dx) + abs(dy));
-                    int cost = sad + penalty;
                     int dist = dx * dx + dy * dy;
 
-                    if (cost < best_cost ||
-                        (cost == best_cost && dist < best_dist) ||
-                        (cost == best_cost && dist == best_dist &&
-                         (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
-                        best_cost = cost;
+                    if (sad < best_sad || (sad == best_sad && dist < best_dist) ||
+                       (sad == best_sad && dist == best_dist && (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
+                        best_sad = sad;
                         best_dist = dist;
                         best_dx = dx;
                         best_dy = dy;
@@ -143,9 +136,9 @@ void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, Mo
                 }
             }
 
-            motion_vectors_idx = (by / DIM_MACRO_BLOCK) * blocks_x + (bx / DIM_MACRO_BLOCK);
-            motion_vectors[motion_vectors_idx].x = best_dx;
-            motion_vectors[motion_vectors_idx].y = best_dy;
+            int mv_idx = (by / DIM_MACRO_BLOCK) * blocks_x + (bx / DIM_MACRO_BLOCK);
+            motion_vectors[mv_idx].x = best_dx;
+            motion_vectors[mv_idx].y = best_dy;
         }
     }
 }
