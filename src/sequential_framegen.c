@@ -99,10 +99,10 @@ int main(int argc, char** argv) {
         }
 
         // Motion estimation between previous and current frame
-        block_matching(prev_gray, curr_gray, motion_vectors, width, height);
+        block_matching_cpu(prev_gray, curr_gray, motion_vectors, width, height);
 
         // Generating middle interpolated frame
-        warping(prev_frame, curr_frame, motion_vectors, interp_frame, width, height);
+        warping_cpu(prev_frame, curr_frame, motion_vectors, interp_frame, width, height);
 
         // Writing in output the previous and newly generated frame
         fwrite(prev_frame, 1, frame_size, pipe_out);

@@ -1,8 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <float.h>
+#include <limits.h>
 #include "motion_interp.h"
+
+#define LAMBDA_PENALTY 4
 
 unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height) {
     unsigned char* gray_frame = malloc(width * height);
@@ -111,24 +113,39 @@ double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int 
 
 // Naive implementation of Block Matching Motion Estimation, based on the Exhaustive Search algorithm 
 void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
-    int current_sad, min_sad;
+    int blocks_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
     int bx, by, dx, dy;
     int motion_vectors_idx = 0;
 
     for (by = 0; by < height; by += DIM_MACRO_BLOCK) {
         for (bx = 0; bx < width; bx += DIM_MACRO_BLOCK) {
-            min_sad = FLT_MAX;
+            int best_cost = INT_MAX;
+            int best_dist = INT_MAX;
+            int best_dx = 0;
+            int best_dy = 0;
+
             for (dy = -DIM_SEARCH_WINDOW; dy <= DIM_SEARCH_WINDOW; dy++) {
                 for (dx = -DIM_SEARCH_WINDOW; dx <= DIM_SEARCH_WINDOW; dx++) {
-                    current_sad = compute_sad(curr_frame, next_frame, bx, by, dx, dy, width, height);
-                    if (current_sad < min_sad) {
-                        min_sad = current_sad;
-                        motion_vectors[motion_vectors_idx].x = dx;
-                        motion_vectors[motion_vectors_idx].y = dy;
+                    int sad = compute_sad(curr_frame, next_frame, bx, by, dx, dy, width, height);
+                    int penalty = LAMBDA_PENALTY * (abs(dx) + abs(dy));
+                    int cost = sad + penalty;
+                    int dist = dx * dx + dy * dy;
+
+                    if (cost < best_cost ||
+                        (cost == best_cost && dist < best_dist) ||
+                        (cost == best_cost && dist == best_dist &&
+                         (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
+                        best_cost = cost;
+                        best_dist = dist;
+                        best_dx = dx;
+                        best_dy = dy;
                     }
                 }
             }
-            motion_vectors_idx++;
+
+            motion_vectors_idx = (by / DIM_MACRO_BLOCK) * blocks_x + (bx / DIM_MACRO_BLOCK);
+            motion_vectors[motion_vectors_idx].x = best_dx;
+            motion_vectors[motion_vectors_idx].y = best_dy;
         }
     }
 }

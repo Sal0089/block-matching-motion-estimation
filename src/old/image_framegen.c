@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
     }
 
     // Execute Block Matching Motion Estimation
-    block_matching(gray0, gray2, motion_vectors, width0, height0);
+    block_matching_cpu(gray0, gray2, motion_vectors, width0, height0);
     // The motion vectors calculated will be now applied to all 3 of the RGB channels
     // grayscale frames are no longer useful and can now be freed
     free(gray0);
@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     }
 
     // WARPING TEST:
-    warping(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0);
+    warping_cpu(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0);
     // Calculates and prints PSNR between generated frame and ground truth
     double psnr = compute_psnr(output_frame, true_frame, width0, height0);
     printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);

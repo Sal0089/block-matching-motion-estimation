@@ -76,7 +76,7 @@ exit /b 0
 
 :build_vid
 echo [CC] Compilazione %SRC_DIR%\video_framegen.c ...
-%CC% %CFLAGS% "%SRC_DIR%\video_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\video_framegen.exe"
+%CC% %CFLAGS% "%SRC_DIR%\sequential_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\sequential_framegen.exe"
 if errorlevel 1 (
     echo [ERRORE] Compilazione di video_framegen.c fallita.
     exit /b 1
