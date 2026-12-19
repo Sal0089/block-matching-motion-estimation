@@ -126,6 +126,7 @@ void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, Mo
                     int sad = compute_sad(curr_frame, next_frame, bx, by, dx, dy, width, height);
                     int dist = dx * dx + dy * dy;
 
+                    // Tie-breaking logic that must be followed to get comparable results between CPU and GPU
                     if (sad < best_sad || (sad == best_sad && dist < best_dist) ||
                        (sad == best_sad && dist == best_dist && (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
                         best_sad = sad;

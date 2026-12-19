@@ -22,8 +22,8 @@ if /i "%~1"=="vid" goto vid
 echo Uso: .\compile.bat [algo ^| img ^| vid]
 echo   (nessun argomento) : compila tutto
 echo   algo               : compila solo algorithms\motion_interp.c
-echo   img                : compila solo image_framegen.exe
-echo   vid                : compila solo video_framegen.exe
+echo   img                : compila solo image_framegen.c
+echo   vid                : compila solo video_framegen.c
 exit /b 1
 
 :all
@@ -66,8 +66,8 @@ if errorlevel 1 (
 exit /b 0
 
 :build_img
-echo [CC] Compilazione %SRC_DIR%\image_framegen.c ...
-%CC% %CFLAGS% "%SRC_DIR%\old\image_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\image_framegen.exe"
+echo [CC] Compilazione %SRC_DIR%\image_version\image_framegen.c ...
+%CC% %CFLAGS% "%SRC_DIR%\image_version\image_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\image_framegen.exe"
 if errorlevel 1 (
     echo [ERRORE] Compilazione di image_framegen.c fallita.
     exit /b 1
@@ -75,7 +75,7 @@ if errorlevel 1 (
 exit /b 0
 
 :build_vid
-echo [CC] Compilazione %SRC_DIR%\video_framegen.c ...
+echo [CC] Compilazione %SRC_DIR%\sequential_framegen.c ...
 %CC% %CFLAGS% "%SRC_DIR%\sequential_framegen.c" "%ALGO_DIR%\motion_interp.o" -o "%BIN_DIR%\sequential_framegen.exe"
 if errorlevel 1 (
     echo [ERRORE] Compilazione di video_framegen.c fallita.

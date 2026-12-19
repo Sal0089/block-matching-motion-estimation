@@ -34,7 +34,7 @@ bool verifyBlockMatching(MotionVector *cpu_result, MotionVector *gpu_result, siz
     return true;
 }
 
-// Kernels
+// Block matching naive parallel implementation: a thread block is mapped to a macroblock
 __global__ void block_matching_gpu(unsigned char *prev_frame, unsigned char *curr_frame, MotionVector *motion_vectors, int width, int height) {
 
 }
@@ -177,8 +177,6 @@ int main(int argc, char** argv) {
         printf("\nChecks for correctness of block matching...\n");
         bool correct = verifyBlockMatching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
         printf(correct ? "Motion Vectors are identical between GPU and CPU\n" : "ERROR: Motion Vectors are NOT identical between GPU and CPU\n");
-
-        // Kernel reconfiguration for warping -- TODO
 
         /* WARPING ALGORITHM */
         // Generates middle interpolated frame -- GPU

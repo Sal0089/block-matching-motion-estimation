@@ -10,14 +10,14 @@ int main(int argc, char** argv) {
     int width0, width1, height0, height1, channels0, channels1; 
 
     // Loads the frames
-    unsigned char *starting_frame = stbi_load("data/old/frame0.png", &width0, &height0, &channels0, CHANNELS);
+    unsigned char *starting_frame = stbi_load("data/frames/frame0.png", &width0, &height0, &channels0, CHANNELS);
     if (!starting_frame) {
         fprintf(stderr, "Error loading starting frame\n");
         return 1;
     }
     printf("Starting frame loaded: %dx%d with %d channels\n", width0, height0, channels0);
     
-    unsigned char *true_frame = stbi_load("data/old/frame1.png", &width1, &height1, &channels1, CHANNELS);
+    unsigned char *true_frame = stbi_load("data/frames/frame1.png", &width1, &height1, &channels1, CHANNELS);
     if (!true_frame) {
         fprintf(stderr, "Error loading ground truth frame\n");
         stbi_image_free(starting_frame);
@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     }
     printf("Ground Truth frame loaded: %dx%d with %d channels\n", width1, height1, channels1);
 
-    unsigned char *ending_frame = stbi_load("data/old/frame2.png", &width1, &height1, &channels1, CHANNELS);
+    unsigned char *ending_frame = stbi_load("data/frames/frame2.png", &width1, &height1, &channels1, CHANNELS);
     if (!ending_frame) {
         fprintf(stderr, "Error loading ending frame\n");
         stbi_image_free(starting_frame);
@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
     // Calculates and prints PSNR between generated frame and ground truth
     double psnr = compute_psnr(output_frame, true_frame, width0, height0);
     printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);
-    stbi_write_png("data/old/frame1_bilinear.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
+    stbi_write_png("data/frames/frame1_bilinear.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
 
     // Frees memory allocated for frames and motion vectors
     free(motion_vectors);
