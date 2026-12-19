@@ -1,9 +1,8 @@
 #ifndef MOTION_INTERP_H
 #define MOTION_INTERP_H
 
-// Using values described as "typical" in Wikipedia
 #define DIM_MACRO_BLOCK   16
-#define DIM_SEARCH_WINDOW 7
+#define DIM_SEARCH_WINDOW 63
 #define STANDARD          0
 #define BILINEAR          1
 #define CHANNELS          3

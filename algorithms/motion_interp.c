@@ -74,7 +74,7 @@ float bilinear_interpolation(unsigned char *frame, float target_x, float target_
     return (1.0f - weight_y) * interpolated_top + weight_y * interpolated_bottom;
 }
 
-// Evaluation function (Mean Absolute Difference)
+// Evaluation function
 int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, int dx, int dy, int width, int height) {
     int abs_dif = 0;
     // Computes absolute difference

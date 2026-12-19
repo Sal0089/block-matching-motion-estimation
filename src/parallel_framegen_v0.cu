@@ -2,7 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <limits.h>
 #include "algorithms/motion_interp.h"
+
+#define BM_THREADS_PER_BLOCK 256
 
 // On Windows popen/pclose start with "_"
 #ifdef _WIN32
@@ -22,6 +25,82 @@
     } \
 }
 
+// TODO: BISOGNA CREARE UNA LIBRERIA NUOVA PER LE FUNZIONI CUDA (MOLTE FUNZIONI DEVONO DIVENTARE __host__ __device__
+typedef struct {
+    int sad;
+    int distance;
+    int dx;
+    int dy;
+} Candidate;
+
+// Block matching naive parallel implementation: a thread block is mapped to a macroblock
+__global__ void block_matching_gpu(unsigned char *prev_frame, unsigned char *curr_frame, MotionVector *motion_vectors, int width, int height) {
+    // Determines thread idx
+    int tid = threadIdx.x;
+    int num_threads = blockDim.x;
+    // Gets the dimension of the search window side 
+    int side = (2 * DIM_SEARCH_WINDOW + 1); 
+    int num_candidates = side * side;
+
+    // Computes the coordinates of the current macroblock
+    int bx = blockIdx.x * DIM_MACRO_BLOCK;
+    int by = blockIdx.y * DIM_MACRO_BLOCK;
+
+    // Variable that tracks the minimum value of SAD found by a single thread (if it computes more than one SAD)
+    int local_minimum = INT_MAX;
+    int best_distance = INT_MAX;
+    int best_dx = 0;
+    int best_dy = 0;
+
+    // Array of candidates to store the best one for each macroblock
+    __shared__ Candidate local_best[BM_THREADS_PER_BLOCK];
+
+    // For more clarity the computation of the coordinates of the motion vectors have been separated in two substages
+    for (int c = tid; c < num_candidates; c += num_threads) {
+        // Computes the coordinates of current candidate
+        int candidate_x = c % side;
+        int candidate_y = c / side;
+        // Computes the motion vector coordinates by subtracting the radius of the search window
+        int dx = candidate_x - DIM_SEARCH_WINDOW;
+        int dy = candidate_y - DIM_SEARCH_WINDOW;
+
+        // Computes SAD for the related candidate
+        int candidate_sad = compute_sad(prev_frame, curr_frame, bx, by, dx, dy, width, height);
+
+        // If needed, updates thread-local minimum, eventually using same tie-breaking strategy as CPU
+        int dist = dx * dx + dy * dy;
+
+        if (candidate_sad < local_minimum ||
+           (candidate_sad == local_minimum && dist < best_distance) ||
+           (candidate_sad == local_minimum && dist == best_distance &&
+           (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
+
+            local_minimum = candidate_sad;
+            best_distance = dist;
+            best_dx = dx;
+            best_dy = dy;
+        }
+        
+        local_best[c].distance = best_distance;
+        local_best[c].dx = dx;
+        local_best[c].dy = dy;
+        local_best[c].sad = local_minimum;
+    }
+
+    // At this point each thread has computated its local best candidate
+    // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
+    for (int stride = blockDim.x; stride > 0; stride /= 2) {
+        if (tid < stride ) {
+            // TODO
+        }
+        __syncthreads();
+    }
+}
+
+__global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
+
+}
+
 // Utility function used to check the correctness of the block matching output, using cpu_result as ground truth
 bool verifyBlockMatching(MotionVector *cpu_result, MotionVector *gpu_result, size_t size) {
     for (size_t i = 0; i < size; i++) {
@@ -34,13 +113,9 @@ bool verifyBlockMatching(MotionVector *cpu_result, MotionVector *gpu_result, siz
     return true;
 }
 
-// Block matching naive parallel implementation: a thread block is mapped to a macroblock
-__global__ void block_matching_gpu(unsigned char *prev_frame, unsigned char *curr_frame, MotionVector *motion_vectors, int width, int height) {
-
-}
-
-__global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
-
+// TODO
+bool verifyWarping() {
+    return true;
 }
 
 // Utility function to get video dimensions using ffprobe
@@ -115,7 +190,7 @@ int main(int argc, char** argv) {
     }
 
     /* KERNEL CONFIGURATIONS -- TEMPORARY VALUES */
-    dim3 block_bm(16, 16);
+    dim3 block_bm(BM_THREADS_PER_BLOCK); // 1D configuration
     dim3 grid_bm((blocks_x + block_bm.x - 1) / block_bm.x,
             (blocks_y + block_bm.y - 1) / block_bm.y);
 
