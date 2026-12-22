@@ -81,14 +81,14 @@ __global__ void block_matching_gpu(unsigned char *prev_frame, unsigned char *cur
             best_dy = dy;
         }
         
-        local_best[c].distance = best_distance;
-        local_best[c].dx = dx;
-        local_best[c].dy = dy;
-        local_best[c].sad = local_minimum;
+        local_best[tid].distance = best_distance;
+        local_best[tid].dx = dx;
+        local_best[tid].dy = dy;
+        local_best[tid].sad = local_minimum;
     }
 
     // At this point each thread has computated its local best candidate
-    // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
+    // Use tree-based parallel reduction to lower the complexity from O(N) to O(log(N))
     for (int stride = blockDim.x; stride > 0; stride /= 2) {
         if (tid < stride ) {
             // TODO
