@@ -3,7 +3,7 @@ setlocal
 
 :: Configurazione compilatore
 set CC=gcc
-set CFLAGS=-I. -Ialgorithms -Ilibs
+set CFLAGS=-O3 -I. -Ialgorithms -Ilibs
 
 :: Percorsi
 set ALGO_DIR=algorithms

@@ -3,7 +3,7 @@
 #include <string.h>
 #include "algorithms/motion_interp.h"
 
-// Su Windows popen/pclose hanno il prefisso underscore
+// on Windows popen/pclose use an underscore prefix
 #ifdef _WIN32
 #define popen _popen
 #define pclose _pclose
@@ -81,7 +81,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Converte subito in scala di grigi il primo frame
     unsigned char *prev_gray = rgb_to_gray(prev_frame, width, height);
     if (!prev_gray) {
         fprintf(stderr, "Error in grayscale conversion\n");
