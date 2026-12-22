@@ -60,7 +60,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
         }
     }
 
-    int mv_idx = mb_y * blocks_x + mb_x;
+    int mv_idx = mb_y * num_mb_x + mb_x;
     motion_vectors[mv_idx].x = best_dx;
     motion_vectors[mv_idx].y = best_dy;
 }
