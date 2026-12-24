@@ -66,7 +66,52 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
 }
 
 __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
-    
+    float t = 1.0/2.0;
+    int x, y, bx, by;
+    // Gets the coordinates of the associated macroblock
+    int mb_x = blockIdx.x * blockDim.x + threadIdx.x;
+    int mb_y = blockIdx.y * blockDim.y + threadIdx.y;
+
+    int num_mb_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    int num_mb_y = (height + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+
+    // Boundary check
+    if (mb_x >= num_mb_x || mb_y >= num_mb_y) return;
+
+    for(by = 0; by < DIM_MACRO_BLOCK; by++) {
+        for(bx = 0; bx < DIM_MACRO_BLOCK; bx++) {
+            x = mb_x * DIM_MACRO_BLOCK + bx;
+            y = mb_y * DIM_MACRO_BLOCK + by;
+
+            if (x >= width || y >= height) continue;
+
+            int mv_idx = mb_y * num_mb_x + mb_x;
+            int dx = motion_vectors[mv_idx].x;
+            int dy = motion_vectors[mv_idx].y;
+
+            // Computes the pixel coordinates in the previous and next frames
+            int prev_x = x - dx;
+            int prev_y = y - dy;
+            int next_x = x + dx;
+            int next_y = y + dy;
+
+            // Clamps the coordinates to ensure they are within bounds
+            prev_x = max(0, min(prev_x, width - 1));
+            prev_y = max(0, min(prev_y, height - 1));
+            next_x = max(0, min(next_x, width - 1));
+            next_y = max(0, min(next_y, height - 1));
+
+            // Computes the linear indices for the pixel locations
+            int prev_idx = (prev_y * width + prev_x) * CHANNELS;
+            int next_idx = (next_y * width + next_x) * CHANNELS;
+            int out_idx  = (y * width + x) * CHANNELS;
+
+            // Performs bilinear interpolation for each channel
+            for (int c = 0; c < CHANNELS; c++) {
+                output_buffer[out_idx + c] = (unsigned char)((1.0f - t) * start_frame[prev_idx + c] + t * end_frame[next_idx + c]);
+            }
+        }
+    }
 }
 
 // Utility function used to check the correctness of the block matching output, using cpu_result as ground truth
