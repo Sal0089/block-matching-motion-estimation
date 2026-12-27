@@ -3,7 +3,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <limits.h>
-#include "algorithms/motion_interp.h"
+#include "libs/motion_interp.h"
 
 #define BM_THREADS_PER_BLOCK 256
 

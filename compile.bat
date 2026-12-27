@@ -6,7 +6,7 @@ set CC=gcc
 set CFLAGS=-O2 -I. -Ialgorithms -Ilibs
 
 :: Percorsi
-set ALGO_DIR=algorithms
+set ALGO_DIR=libs
 set SRC_DIR=src
 set BIN_DIR=bin
 
@@ -21,7 +21,7 @@ if /i "%~1"=="vid" goto vid
 
 echo Uso: .\compile.bat [algo ^| img ^| vid]
 echo   (nessun argomento) : compila tutto
-echo   algo               : compila solo algorithms\motion_interp.c
+echo   algo               : compila solo libs\motion_interp.c
 echo   img                : compila solo image_framegen.c
 echo   vid                : compila solo video_framegen.c
 exit /b 1

@@ -21,5 +21,7 @@ int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, in
 double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int width, int height);
 void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height);
 void warping_cpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height);
+bool verifyBlockMatching(MotionVector *cpu_result, MotionVector *gpu_result, size_t size);
+bool verifyWarping(unsigned char *cpu_output, unsigned char *gpu_output, size_t size);
 
 #endif

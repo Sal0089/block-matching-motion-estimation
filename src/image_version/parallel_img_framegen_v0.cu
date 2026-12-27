@@ -7,7 +7,7 @@
 #include "libs/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "libs/stb_image_write.h"
-#include "algorithms/motion_interp.h"
+#include "libs/motion_interp.h"
 
 // Error checking macro
 #define CHECK(call) \
@@ -21,8 +21,7 @@
     } \
 }
 
-// TODO: BISOGNA CREARE UNA LIBRERIA NUOVA PER LE FUNZIONI CUDA (MOLTE FUNZIONI DEVONO DIVENTARE __host__ __device__
-// Block matching naive parallel implementation: a thread block is mapped to a macroblock
+// Block matching naive parallel implementation: a thread is mapped to a macroblock
 __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
     // Gets the coordinates of the associated macroblock
     int mb_x = blockIdx.x * blockDim.x + threadIdx.x;
@@ -114,23 +113,6 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
     }
 }
 
-// Utility function used to check the correctness of the block matching output, using cpu_result as ground truth
-bool verifyBlockMatching(MotionVector *cpu_result, MotionVector *gpu_result, size_t size) {
-    for (size_t i = 0; i < size; i++) {
-        if (cpu_result[i].x != gpu_result[i].x || cpu_result[i].y != gpu_result[i].y) {
-            printf("Mismatch at index %zu: CPU=(%d, %d), GPU=(%d, %d)\n",
-                   i, cpu_result[i].x, cpu_result[i].y, gpu_result[i].x, gpu_result[i].y);
-            return false;
-        }
-    }
-    return true;
-}
-
-// TODO
-bool verifyWarping() {
-    return true;
-}
-
 int main(int argc, char** argv) {
     int width0, width1, height0, height1, channels0, channels1; 
 
@@ -186,7 +168,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    /* KERNEL CONFIGURATIONS -- TEMPORARY VALUES */
+    /* KERNEL CONFIGURATIONS */
     dim3 block_bm(16, 16);
     dim3 grid_bm(
         (blocks_x + block_bm.x - 1) / block_bm.x,
@@ -249,10 +231,11 @@ int main(int argc, char** argv) {
     // grayscale frames are no longer useful and can now be freed
     free(gray0);
     free(gray2);
+
     // Execute Motion Compensations (Backward Warping)
-    unsigned char *output_frame = (unsigned char*)malloc(frame_size);
-    if (output_frame == NULL) {
-        fprintf(stderr, "Error during dynamic allocation of output_frame buffer\n");
+    unsigned char *h_output_frame_cpu = (unsigned char*)malloc(frame_size);
+    if (h_output_frame_cpu == NULL) {
+        fprintf(stderr, "Error during dynamic allocation of output_frame (CPU) buffer\n");
         stbi_image_free(starting_frame);
         stbi_image_free(true_frame);
         stbi_image_free(ending_frame);
@@ -261,26 +244,49 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // TODO -- aggiungere variabile in cui salvare risultato del warping della GPU per poi fare controllo 
-    // con una verifyWarping() da implementare
+    // Variable used to store the interpolated frame from GPU
+    unsigned char *h_output_frame_gpu = (unsigned char*)malloc(frame_size);
+    if (h_output_frame_gpu == NULL) {
+        fprintf(stderr, "Error during dynamic allocation of output_frame (GPU) buffer\n");
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        free(h_mv_cpu);
+        free(h_mv_gpu);
+        free(h_output_frame_cpu);
+        return 1;
+    }
 
     /* WARPING ALGORITHM */
     // Generates middle interpolated frame -- GPU
     warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0);
     CHECK(cudaGetLastError());
-    CHECK(cudaDeviceSynchronize());
+
     // Generates middle interpolated frame -- CPU
-    warping_cpu(starting_frame, ending_frame, h_mv_cpu, output_frame, width0, height0);
+    warping_cpu(starting_frame, ending_frame, h_mv_cpu, h_output_frame_cpu, width0, height0);
+
+    // Waits for the output of the GPU and gets the results
+    CHECK(cudaDeviceSynchronize());
+    CHECK(cudaMemcpy(h_output_frame_gpu, d_interp_frame, frame_size, cudaMemcpyDeviceToHost));
+
+    // Verifies the correctness of GPU's motion vectors
+    printf("\nChecks for correctness of warping...\n");
+    correct = verifyWarping(h_output_frame_cpu, h_output_frame_gpu, frame_size);
+    printf(correct ? "Interpolated frames are identical between GPU and CPU\n" : "ERROR: Interpolated frames are NOT identical between GPU and CPU\n");
 
     // Calculates and prints PSNR between generated frame and ground truth
-    double psnr = compute_psnr(output_frame, true_frame, width0, height0);
+    double psnr = compute_psnr(h_output_frame_gpu, true_frame, width0, height0);
     printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);
-    stbi_write_png("data/frames/frame1_bilinear.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
+
+    // Prints interpolated frames
+    stbi_write_png("data/frames/frame1_interp_cpu.png", width0, height0, CHANNELS, h_output_frame_cpu, width0 * CHANNELS);
+    stbi_write_png("data/frames/frame1_interp_gpu.png", width0, height0, CHANNELS, h_output_frame_gpu, width0 * CHANNELS);
 
     // Frees memory allocated for frames and motion vectors
     free(h_mv_cpu);
     free(h_mv_gpu);
-    free(output_frame);
+    free(h_output_frame_cpu);
+    free(h_output_frame_gpu);
     stbi_image_free(starting_frame);
     stbi_image_free(true_frame);
     stbi_image_free(ending_frame);

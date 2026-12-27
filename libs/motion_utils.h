@@ -1,48 +1,28 @@
-#include <stdio.h>
+#ifndef MOTION_UTILS_H
+#define MOTION_UTILS_H
+
 #include <stdlib.h>
-#include <math.h>
-#include <limits.h>
 #include "motion_interp.h"
 
-unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height) {
-    unsigned char* gray_frame = malloc(width * height);
-    if (!gray_frame) {
-        fprintf(stderr, "Error during dynamic allocation of gray_frame\n");
-        return NULL;
-    }
-
-    for (int i = 0; i < width * height; i++) {
-        int r = rgb_frame[i * CHANNELS];
-        int g = rgb_frame[i * CHANNELS + 1];
-        int b = rgb_frame[i * CHANNELS + 2];
-        gray_frame[i] = (unsigned char)(0.299f * r + 0.587f * g + 0.114f * b); // luminance formula
-    }
-    return gray_frame;
-}
-
-// Utility function that can be used to print the motion vectors from the motion field generated after block matching
-void print_motion_vectors(const MotionVector *motion_vectors, int blocks_x, int blocks_y) {
-    for (int by = 0; by < blocks_y; by++) {
-        for (int bx = 0; bx < blocks_x; bx++) {
-            int idx = by * blocks_x + bx;
-            printf("Block (%d, %d) [idx %d]: dx=%d, dy=%d\n", bx, by, idx, motion_vectors[idx].x, motion_vectors[idx].y);
-        }
-    }
-}
+#ifdef __CUDACC__
+    #define MOTION_HD __host__ __device__
+#else
+    #define MOTION_HD
+#endif
 
 // This function replicates the pixel in the border of the image if the current coordinate (x/y) is less than 0 or greater than width/height
-int clamping(int coordinate, int max_len) {
-    if(coordinate < 0) {
+MOTION_HD static inline int clamping(int coordinate, int max_len) {
+    if (coordinate < 0) {
         return 0;
     } else if (coordinate >= max_len) {
-        return max_len-1; 
+        return max_len - 1;
     } else {
         return coordinate;
     }
 }
 
 // Performs bilinear interpolation at sub-pixel coordinates (target_x, target_y)
-float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height, int channel) {
+MOTION_HD static inline float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height, int channel) {
     // Clamps floating-point coordinates within image boundaries
     if (target_x < 0.0f) {
         target_x = 0.0f;
@@ -75,7 +55,7 @@ float bilinear_interpolation(unsigned char *frame, float target_x, float target_
 }
 
 // Evaluation function
-int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, int dx, int dy, int width, int height) {
+MOTION_HD static inline int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, int dx, int dy, int width, int height) {
     int abs_dif = 0;
     // Computes absolute difference
     for (int j = 0; j < DIM_MACRO_BLOCK; j++) {
@@ -96,15 +76,6 @@ int compute_sad(unsigned char *frame0, unsigned char *frame1, int bx, int by, in
     return abs_dif;
 }
 
-// Function used to estimate PSNR between output interpolated frame and ground truth from the dataset, to determine the quality of the output
-double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int width, int height) {
-    // Calculate SSE
-    double sse = 0.0;
-    size_t num_pixels = (size_t)width * height * CHANNELS;
-    for (size_t i = 0; i < num_pixels; i++) {
-        double diff = (double)interp_frame[i] - (double)true_frame[i];
-        sse += diff * diff;
-    }
-    if (sse == 0.0) return INFINITY;
-    return 10.0 * log10((255.0 * 255.0) / (sse / (double)num_pixels));
-}
+#undef MOTION_HD
+
+#endif

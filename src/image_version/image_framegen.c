@@ -4,7 +4,7 @@
 #include "libs/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "libs/stb_image_write.h"
-#include "algorithms/motion_interp.h"
+#include "libs/motion_interp.h"
 
 // Naive implementation of Block Matching Motion Estimation, based on the Exhaustive Search algorithm 
 void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
