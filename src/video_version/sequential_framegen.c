@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "libs/motion_interp.h"
+#include "libs/motion_utils.h"
 
 // On Windows popen/pclose start with "_"
 #ifdef _WIN32
