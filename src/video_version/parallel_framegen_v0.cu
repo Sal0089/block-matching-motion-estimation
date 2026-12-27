@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <limits.h>
 #include "libs/motion_interp.h"
+#include "libs/motion_utils.h"
 
 #define BM_THREADS_PER_BLOCK 256
 
@@ -99,18 +100,6 @@ __global__ void block_matching_gpu(unsigned char *prev_frame, unsigned char *cur
 
 __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
 
-}
-
-// Utility function used to check the correctness of the block matching output, using cpu_result as ground truth
-bool verifyBlockMatching(MotionVector *cpu_result, MotionVector *gpu_result, size_t size) {
-    for (size_t i = 0; i < size; i++) {
-        if (cpu_result[i].x != gpu_result[i].x || cpu_result[i].y != gpu_result[i].y) {
-            printf("Mismatch at index %zu: CPU=(%d, %d), GPU=(%d, %d)\n",
-                   i, cpu_result[i].x, cpu_result[i].y, gpu_result[i].x, gpu_result[i].y);
-            return false;
-        }
-    }
-    return true;
 }
 
 // TODO
@@ -250,7 +239,7 @@ int main(int argc, char** argv) {
         
         // Verifies the correctness of GPU's motion vectors
         printf("\nChecks for correctness of block matching...\n");
-        bool correct = verifyBlockMatching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
+        bool correct = verify_block_matching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
         printf(correct ? "Motion Vectors are identical between GPU and CPU\n" : "ERROR: Motion Vectors are NOT identical between GPU and CPU\n");
 
         /* WARPING ALGORITHM */

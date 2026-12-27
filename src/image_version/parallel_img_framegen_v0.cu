@@ -8,6 +8,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "libs/stb_image_write.h"
 #include "libs/motion_interp.h"
+#include "libs/motion_utils.h"
 
 // Error checking macro
 #define CHECK(call) \
@@ -224,7 +225,7 @@ int main(int argc, char** argv) {
     
     // Verifies the correctness of GPU's motion vectors
     printf("\nChecks for correctness of block matching...\n");
-    bool correct = verifyBlockMatching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
+    bool correct = verify_block_matching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
     printf(correct ? "Motion Vectors are identical between GPU and CPU\n" : "ERROR: Motion Vectors are NOT identical between GPU and CPU\n");
 
     // The motion vectors calculated will be now applied to all 3 of the RGB channels
@@ -271,7 +272,7 @@ int main(int argc, char** argv) {
 
     // Verifies the correctness of GPU's motion vectors
     printf("\nChecks for correctness of warping...\n");
-    correct = verifyWarping(h_output_frame_cpu, h_output_frame_gpu, frame_size);
+    correct = verify_warping(h_output_frame_cpu, h_output_frame_gpu, frame_size);
     printf(correct ? "Interpolated frames are identical between GPU and CPU\n" : "ERROR: Interpolated frames are NOT identical between GPU and CPU\n");
 
     // Calculates and prints PSNR between generated frame and ground truth
