@@ -116,22 +116,16 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
 }
 
 int main(int argc, char** argv) {
-    // Initialized at default value 16
-    int bm_block_x = 16;
-    int bm_block_y = 16;
-    int warp_block_x = 16;
-    int warp_block_y = 16;
-
-    // Gets input parameters
-    if (argc == 5) {
-        bm_block_x = atoi(argv[1]);        
-        bm_block_y = atoi(argv[2]);
-        warp_block_x = atoi(argv[3]);
-        warp_block_y = atoi(argv[4]);
-    } else {
-        fprintf(stderr, "Usage: %s [bm_x bm_y warp_x warp_y]\n", argv[0]);
+    // Gets kernel launch configuration parameters
+    if (argc != 5) {
+        fprintf(stderr, "Usage: %s bm_x bm_y warp_x warp_y\n", argv[0]);
         return 1;
     }
+    
+    const int bm_block_x = atoi(argv[1]);
+    const int bm_block_y = atoi(argv[2]);
+    const int warp_block_x = atoi(argv[3]);
+    const int warp_block_y = atoi(argv[4]);
 
     int width0, width1, height0, height1, channels0, channels1; 
 
