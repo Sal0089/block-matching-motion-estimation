@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #define STB_IMAGE_IMPLEMENTATION
 #include "libs/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -71,16 +72,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Execute Block Matching Motion Estimation
+    /* BLOCK MATCHING MOTION ESTIMATION */
+    clock_t start = clock(); // start timestamp 
     block_matching_cpu(gray0, gray2, motion_vectors, width0, height0);
-    // The motion vectors calculated will be now applied to all 3 of the RGB channels
-    // grayscale frames are no longer useful and can now be freed
-    free(gray0);
-    free(gray2);
-    // Checks the ouput of block_matching()
-    // print_motion_vectors(motion_vectors, blocks_x, blocks_y);
+    clock_t end = clock();   // end timestamp
+    double bm_time = (double)(end - start) / CLOCKS_PER_SEC * 1000.0;
+    // Prints block matching stats
+    printf("CPU time for Block Matching: %.3f ms\n", bm_time);
 
-    // Execute Motion Compensations (Backward Warping)
+    /* MOTION-COMPENSATED BACKWARD WARPING */
     unsigned char *output_frame = malloc(sizeof(unsigned char) * (size_t)width0 * height0 * CHANNELS);
     if (output_frame == NULL) {
         fprintf(stderr, "Error during dynamic allocation of output_frame buffer\n");
@@ -91,14 +91,20 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // WARPING TEST:
+    start = clock();
     warping_cpu(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0);
+    end = clock();
+    double warp_time = (double)(end - start) / CLOCKS_PER_SEC * 1000.0;
+    printf("CPU time for Backward Warping: %.3f ms\n", warp_time);
+
     // Calculates and prints PSNR between generated frame and ground truth
     double psnr = compute_psnr(output_frame, true_frame, width0, height0);
     printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);
     stbi_write_png("data/frames/frame1_bilinear.png", width0, height0, CHANNELS, output_frame, width0 * CHANNELS);
 
     // Frees memory allocated for frames and motion vectors
+    free(gray0);
+    free(gray2);
     free(motion_vectors);
     free(output_frame);
     stbi_image_free(starting_frame);

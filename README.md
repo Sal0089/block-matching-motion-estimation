@@ -6,6 +6,10 @@ discutendo le decisioni progettuali e le ottimizzazioni
 introdotte nelle successive implementazioni CUDA sulla base
 dei risultati ottenuti attraverso il profiling.
 
+Sono presenti due versioni del programma:
+* **image**: è la versione su cui ci si è incentrati per lo sviluppo e le ottimizzazioni incrementali del programma CUDA. Va considerata come l'oggetto di interesse principale di questo progetto.
+* **video**: realizzata per capire come la versione per immagini, (con il massimo delle ottimizzazioni), si comportasse qualora venisse estesa al caso d'uso dell'interpolazione di frame nel contesto video.  
+
 ## Indice
 
 - [Come compilare](#come-compilare)
@@ -157,7 +161,7 @@ di parallelismo disponibile non consente di sfruttare
 pienamente la capacità di residenza dei warp della GPU.
 
 Tale limitazione è evidenziata dalla metrica
-Waves per SM, pari a 0.25.
+Waves per SM, pari a 0.25
 
 Queste osservazioni motivano la sperimentazione di diverse
 dimensioni dei blocchi CUDA e, successivamente, l'adozione
@@ -177,3 +181,6 @@ contenute nel file:
 `src/image_version/parallel_img_framegen_v1.cu`
 
 TODO
+### Block Matching
+
+### Warping
