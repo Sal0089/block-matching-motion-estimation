@@ -1,0 +1,305 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <limits.h>
+#define STB_IMAGE_IMPLEMENTATION
+#include "libs/stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "libs/stb_image_write.h"
+#include "libs/motion_interp.h"
+#include "libs/motion_utils.h"
+
+// Error checking macro
+#define CHECK(call) \
+{ \
+    const cudaError_t error = call; \
+    if (error != cudaSuccess) \
+    { \
+        fprintf(stderr, "Error: %s:%d, ", __FILE__, __LINE__); \
+        fprintf(stderr, "code: %d, reason: %s\n", error, cudaGetErrorString(error)); \
+        exit(1); \
+    } \
+}
+
+// Block matching naive parallel implementation: a thread is mapped to a macroblock
+__global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
+    // Gets the coordinates of the associated macroblock
+    int mb_x = blockIdx.x * blockDim.x + threadIdx.x;
+    int mb_y = blockIdx.y * blockDim.y + threadIdx.y;
+    
+    int dx, dy;
+    int num_mb_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    int num_mb_y = (height + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+
+    // Boundary check
+    if (mb_x >= num_mb_x || mb_y >= num_mb_y) return;
+
+    // Determines macroblock origin in pixel coordinates
+    int pixel_x = mb_x * DIM_MACRO_BLOCK;
+    int pixel_y = mb_y * DIM_MACRO_BLOCK;
+    
+    int best_sad = INT_MAX;
+    int best_dist = INT_MAX;
+    int best_dx = 0;
+    int best_dy = 0;
+
+    for (dy = -DIM_SEARCH_WINDOW; dy <= DIM_SEARCH_WINDOW; dy++) {
+        for (dx = -DIM_SEARCH_WINDOW; dx <= DIM_SEARCH_WINDOW; dx++) {
+            int sad = compute_sad(curr_frame, next_frame, pixel_x, pixel_y, dx, dy, width, height);
+            int dist = dx * dx + dy * dy;
+
+            // Tie-breaking logic that must be followed to get comparable results between CPU and GPU
+            if (sad < best_sad || (sad == best_sad && dist < best_dist) ||
+                (sad == best_sad && dist == best_dist && (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
+                best_sad = sad;
+                best_dist = dist;
+                best_dx = dx;
+                best_dy = dy;
+            }
+        }
+    }
+
+    int mv_idx = mb_y * num_mb_x + mb_x;
+    motion_vectors[mv_idx].x = best_dx;
+    motion_vectors[mv_idx].y = best_dy;
+}
+
+__global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
+    float t = 1.0/2.0;
+    int x, y, bx, by;
+    // Gets the coordinates of the associated macroblock
+    int mb_x = blockIdx.x * blockDim.x + threadIdx.x;
+    int mb_y = blockIdx.y * blockDim.y + threadIdx.y;
+
+    int num_mb_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    int num_mb_y = (height + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+
+    // Boundary check
+    if (mb_x >= num_mb_x || mb_y >= num_mb_y) return;
+
+    for(by = 0; by < DIM_MACRO_BLOCK; by++) {
+        for(bx = 0; bx < DIM_MACRO_BLOCK; bx++) {
+            x = mb_x * DIM_MACRO_BLOCK + bx;
+            y = mb_y * DIM_MACRO_BLOCK + by;
+
+            if (x >= width || y >= height) continue;
+
+            int mv_idx = mb_y * num_mb_x + mb_x;
+            int dx = motion_vectors[mv_idx].x;
+            int dy = motion_vectors[mv_idx].y;
+
+            // Computes the pixel coordinates in the previous and next frames
+            int prev_x = x - dx;
+            int prev_y = y - dy;
+            int next_x = x + dx;
+            int next_y = y + dy;
+
+            // Clamps the coordinates to ensure they are within bounds
+            prev_x = max(0, min(prev_x, width - 1));
+            prev_y = max(0, min(prev_y, height - 1));
+            next_x = max(0, min(next_x, width - 1));
+            next_y = max(0, min(next_y, height - 1));
+
+            // Computes the linear indices for the pixel locations
+            int prev_idx = (prev_y * width + prev_x) * CHANNELS;
+            int next_idx = (next_y * width + next_x) * CHANNELS;
+            int out_idx  = (y * width + x) * CHANNELS;
+
+            // Performs bilinear interpolation for each channel
+            for (int c = 0; c < CHANNELS; c++) {
+                output_buffer[out_idx + c] = (unsigned char)((1.0f - t) * start_frame[prev_idx + c] + t * end_frame[next_idx + c]);
+            }
+        }
+    }
+}
+
+int main(int argc, char** argv) {
+    int width0, width1, height0, height1, channels0, channels1; 
+
+    // Loads the frames
+    unsigned char *starting_frame = stbi_load("data/frames/frame0.png", &width0, &height0, &channels0, CHANNELS);
+    if (!starting_frame) {
+        fprintf(stderr, "Error loading starting frame\n");
+        return 1;
+    }
+    printf("Starting frame loaded: %dx%d with %d channels\n", width0, height0, channels0);
+    
+    unsigned char *true_frame = stbi_load("data/frames/frame1.png", &width1, &height1, &channels1, CHANNELS);
+    if (!true_frame) {
+        fprintf(stderr, "Error loading ground truth frame\n");
+        stbi_image_free(starting_frame);
+        return 1;
+    }
+    printf("Ground Truth frame loaded: %dx%d with %d channels\n", width1, height1, channels1);
+
+    unsigned char *ending_frame = stbi_load("data/frames/frame2.png", &width1, &height1, &channels1, CHANNELS);
+    if (!ending_frame) {
+        fprintf(stderr, "Error loading ending frame\n");
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        return 1;
+    }
+    printf("Ending frame loaded: %dx%d with %d channels\n", width1, height1, channels1);
+
+    // Optional control when images with different sizes are used
+    if (width0 != width1 || height0 != height1) {
+        fprintf(stderr, "Error: frames have different size\n");
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        return 1;
+    }
+
+    const size_t frame_size = (size_t)width0 * height0 * CHANNELS;
+    const size_t gray_size  = (size_t)width0 * height0;
+
+    // Array of motion vectors
+    int blocks_x = (width0 + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    int blocks_y = (height0 + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    // This variable is used to store the resulting motion field from the CPU version of block matching algorithm
+    MotionVector *h_mv_cpu = (MotionVector *)malloc(sizeof(MotionVector) * (size_t)blocks_x * blocks_y);
+    // This variable is used to store the resulting motion field from GPU computation host-side, useful for checking its correctness
+    MotionVector *h_mv_gpu = (MotionVector *)malloc(sizeof(MotionVector) * (size_t)blocks_x * blocks_y);
+    if (!h_mv_cpu || !h_mv_gpu) {
+        fprintf(stderr, "Error during dynamic allocation of motion_vectors\n");
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        return 1;
+    }
+
+    /* KERNEL CONFIGURATIONS */
+    dim3 block_bm(16, 16);
+    dim3 grid_bm(
+        (blocks_x + block_bm.x - 1) / block_bm.x,
+        (blocks_y + block_bm.y - 1) / block_bm.y
+    );
+
+    // TODO
+    dim3 block_warp(1, 1);
+    dim3 grid_warp(1, 1);
+
+    // Human eye detects variation in motion through luminance
+    // hence the frames are converted to grayscale to reduce workload by one third
+    unsigned char *gray0 = rgb_to_gray(starting_frame, width0, height0);
+    unsigned char *gray2 = rgb_to_gray(ending_frame, width0, height0);
+    if (gray0 == NULL || gray2 == NULL) {
+        fprintf(stderr, "Error converting frames to grayscale\n");
+        free(gray0);
+        free(gray2);
+        free(h_mv_cpu);
+        free(h_mv_gpu);
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        return 1;
+    }
+
+    // Allocates memory on the device
+    unsigned char *d_prev_frame, *d_curr_frame, *d_prev_gray, *d_curr_gray, *d_interp_frame;
+    MotionVector *d_motion_vectors;
+
+    CHECK(cudaMalloc((void **)&d_prev_frame, frame_size));
+    CHECK(cudaMalloc((void **)&d_curr_frame, frame_size));
+    CHECK(cudaMalloc((void **)&d_prev_gray, gray_size));
+    CHECK(cudaMalloc((void **)&d_curr_gray, gray_size));
+    CHECK(cudaMalloc((void **)&d_interp_frame, frame_size));
+    CHECK(cudaMalloc((void **)&d_motion_vectors, sizeof(MotionVector) * (size_t)blocks_x * blocks_y));
+
+    // Transfers input data to device
+    CHECK(cudaMemcpy(d_prev_frame, starting_frame, frame_size, cudaMemcpyHostToDevice));
+    CHECK(cudaMemcpy(d_curr_frame, ending_frame, frame_size, cudaMemcpyHostToDevice));
+    CHECK(cudaMemcpy(d_prev_gray, gray0, gray_size, cudaMemcpyHostToDevice));
+    CHECK(cudaMemcpy(d_curr_gray, gray2, gray_size, cudaMemcpyHostToDevice));
+
+    /* BLOCK MATCHING ALGORITHM */
+    // Motion estimation between previous and current frame -- GPU
+    block_matching_gpu<<<grid_bm, block_bm>>>(d_prev_gray, d_curr_gray, d_motion_vectors, width0, height0);
+    CHECK(cudaGetLastError());
+    // Motion estimation between previous and current frame -- CPU
+    block_matching_cpu(gray0, gray2, h_mv_cpu, width0, height0);
+    
+    // Waits for the output of the GPU and gets the results
+    CHECK(cudaDeviceSynchronize());
+    CHECK(cudaMemcpy(h_mv_gpu, d_motion_vectors, sizeof(MotionVector) * (size_t)blocks_x * blocks_y, cudaMemcpyDeviceToHost));
+    
+    // Verifies the correctness of GPU's motion vectors
+    printf("\nChecks for correctness of block matching...\n");
+    bool correct = verify_block_matching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
+    printf(correct ? "Motion Vectors are identical between GPU and CPU\n" : "ERROR: Motion Vectors are NOT identical between GPU and CPU\n");
+
+    // The motion vectors calculated will be now applied to all 3 of the RGB channels
+    // grayscale frames are no longer useful and can now be freed
+    free(gray0);
+    free(gray2);
+
+    // Execute Motion Compensations (Backward Warping)
+    unsigned char *h_output_frame_cpu = (unsigned char*)malloc(frame_size);
+    if (h_output_frame_cpu == NULL) {
+        fprintf(stderr, "Error during dynamic allocation of output_frame (CPU) buffer\n");
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        free(h_mv_cpu);
+        free(h_mv_gpu);
+        return 1;
+    }
+
+    // Variable used to store the interpolated frame from GPU
+    unsigned char *h_output_frame_gpu = (unsigned char*)malloc(frame_size);
+    if (h_output_frame_gpu == NULL) {
+        fprintf(stderr, "Error during dynamic allocation of output_frame (GPU) buffer\n");
+        stbi_image_free(starting_frame);
+        stbi_image_free(true_frame);
+        stbi_image_free(ending_frame);
+        free(h_mv_cpu);
+        free(h_mv_gpu);
+        free(h_output_frame_cpu);
+        return 1;
+    }
+
+    /* WARPING ALGORITHM */
+    // Generates middle interpolated frame -- GPU
+    warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0);
+    CHECK(cudaGetLastError());
+
+    // Generates middle interpolated frame -- CPU
+    warping_cpu(starting_frame, ending_frame, h_mv_cpu, h_output_frame_cpu, width0, height0);
+
+    // Waits for the output of the GPU and gets the results
+    CHECK(cudaDeviceSynchronize());
+    CHECK(cudaMemcpy(h_output_frame_gpu, d_interp_frame, frame_size, cudaMemcpyDeviceToHost));
+
+    // Verifies the correctness of GPU's motion vectors
+    printf("\nChecks for correctness of warping...\n");
+    correct = verify_warping(h_output_frame_cpu, h_output_frame_gpu, frame_size);
+    printf(correct ? "Interpolated frames are identical between GPU and CPU\n" : "ERROR: Interpolated frames are NOT identical between GPU and CPU\n");
+
+    // Calculates and prints PSNR between generated frame and ground truth
+    double psnr = compute_psnr(h_output_frame_gpu, true_frame, width0, height0);
+    printf("The PSNR between the bilinear interpolated frame and ground truth is: %f\n", psnr);
+
+    // Prints interpolated frames
+    stbi_write_png("data/frames/frame1_interp_cpu.png", width0, height0, CHANNELS, h_output_frame_cpu, width0 * CHANNELS);
+    stbi_write_png("data/frames/frame1_interp_gpu.png", width0, height0, CHANNELS, h_output_frame_gpu, width0 * CHANNELS);
+
+    // Frees memory allocated for frames and motion vectors
+    free(h_mv_cpu);
+    free(h_mv_gpu);
+    free(h_output_frame_cpu);
+    free(h_output_frame_gpu);
+    stbi_image_free(starting_frame);
+    stbi_image_free(true_frame);
+    stbi_image_free(ending_frame);
+
+    // Device cleanup
+    CHECK(cudaFree(d_prev_frame));
+    CHECK(cudaFree(d_curr_frame));
+    CHECK(cudaFree(d_prev_gray));
+    CHECK(cudaFree(d_curr_gray));
+    CHECK(cudaFree(d_interp_frame));
+    CHECK(cudaFree(d_motion_vectors));
+
+    return 0;
+}
