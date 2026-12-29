@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <limits.h>
+#include <time.h>
 #define STB_IMAGE_IMPLEMENTATION
 #include "libs/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -177,8 +178,11 @@ int main(int argc, char** argv) {
     );
 
     // TODO
-    dim3 block_warp(1, 1);
-    dim3 grid_warp(1, 1);
+    dim3 block_warp(16, 16);
+    dim3 grid_warp(
+        (blocks_x + block_warp.x - 1) / block_warp.x,
+        (blocks_y + block_warp.y - 1) / block_warp.y
+    );
 
     // Human eye detects variation in motion through luminance
     // hence the frames are converted to grayscale to reduce workload by one third
@@ -214,25 +218,38 @@ int main(int argc, char** argv) {
     CHECK(cudaMemcpy(d_curr_gray, gray2, gray_size, cudaMemcpyHostToDevice));
 
     /* BLOCK MATCHING ALGORITHM */
+    // Uses cudaEvents to measure the kernel's execution time
+    cudaEvent_t start_gpu, end_gpu;
+
+    // Initializes cudaEvents
+    CHECK(cudaEventCreate(&start_gpu));
+    CHECK(cudaEventCreate(&end_gpu));
+
+    CHECK(cudaEventRecord(start_gpu)); // tracks starting time
     // Motion estimation between previous and current frame -- GPU
     block_matching_gpu<<<grid_bm, block_bm>>>(d_prev_gray, d_curr_gray, d_motion_vectors, width0, height0);
-    CHECK(cudaGetLastError());
+    CHECK(cudaEventRecord(end_gpu)); // tracks ending time
+    CHECK(cudaEventSynchronize(end_gpu));
+
+    // Computes elapsed time for block matching
+    float bm_gpu_time;
+    CHECK(cudaEventElapsedTime(&bm_gpu_time, start_gpu, end_gpu));
+
+    CHECK(cudaGetLastError()); // checks for errors
+
     // Motion estimation between previous and current frame -- CPU
+    clock_t start_cpu = clock();
     block_matching_cpu(gray0, gray2, h_mv_cpu, width0, height0);
+    clock_t end_cpu = clock();
+    double bm_cpu_time = (double)(end_cpu - start_cpu) / CLOCKS_PER_SEC * 1000.0;
     
     // Waits for the output of the GPU and gets the results
-    CHECK(cudaDeviceSynchronize());
     CHECK(cudaMemcpy(h_mv_gpu, d_motion_vectors, sizeof(MotionVector) * (size_t)blocks_x * blocks_y, cudaMemcpyDeviceToHost));
     
     // Verifies the correctness of GPU's motion vectors
     printf("\nChecks for correctness of block matching...\n");
     bool correct = verify_block_matching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
     printf(correct ? "Motion Vectors are identical between GPU and CPU\n" : "ERROR: Motion Vectors are NOT identical between GPU and CPU\n");
-
-    // The motion vectors calculated will be now applied to all 3 of the RGB channels
-    // grayscale frames are no longer useful and can now be freed
-    free(gray0);
-    free(gray2);
 
     // Execute Motion Compensations (Backward Warping)
     unsigned char *h_output_frame_cpu = (unsigned char*)malloc(frame_size);
@@ -260,15 +277,26 @@ int main(int argc, char** argv) {
     }
 
     /* WARPING ALGORITHM */
+    // Uses cudaEvents to measure the kernel's execution time
     // Generates middle interpolated frame -- GPU
+    CHECK(cudaEventRecord(start_gpu));
     warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0);
+    CHECK(cudaEventRecord(end_gpu));
     CHECK(cudaGetLastError());
+    // Tracks ending time
+    CHECK(cudaEventSynchronize(end_gpu));
+
+    // Computes elapsed time for block matching
+    float warp_gpu_time;
+    CHECK(cudaEventElapsedTime(&warp_gpu_time, start_gpu, end_gpu));
 
     // Generates middle interpolated frame -- CPU
+    start_cpu = clock();
     warping_cpu(starting_frame, ending_frame, h_mv_cpu, h_output_frame_cpu, width0, height0);
+    end_cpu = clock();
+    double warp_cpu_time = (double)(end_cpu - start_cpu) / CLOCKS_PER_SEC * 1000.0;
 
     // Waits for the output of the GPU and gets the results
-    CHECK(cudaDeviceSynchronize());
     CHECK(cudaMemcpy(h_output_frame_gpu, d_interp_frame, frame_size, cudaMemcpyDeviceToHost));
 
     // Verifies the correctness of GPU's motion vectors
@@ -284,7 +312,19 @@ int main(int argc, char** argv) {
     stbi_write_png("data/frames/frame1_interp_cpu.png", width0, height0, CHANNELS, h_output_frame_cpu, width0 * CHANNELS);
     stbi_write_png("data/frames/frame1_interp_gpu.png", width0, height0, CHANNELS, h_output_frame_gpu, width0 * CHANNELS);
 
+    // Prints statistics
+    printf("BLOCK MATCHING STATISTICS:\n");
+    printf("Block matching CPU time: %.3f\n", bm_cpu_time);
+    printf("Block matching GPU time: %.3f\n", bm_gpu_time);
+    printf("Block matching Speedup: %.2f\n", bm_cpu_time / bm_gpu_time);
+    printf("BACKWARD WARPING STATISTICS:\n");
+    printf("Backward Warping CPU time: %.3f\n", warp_cpu_time);
+    printf("Backward Warping GPU time: %.3f\n", warp_gpu_time);
+    printf("Warping Speedup: %.2f\n", warp_cpu_time / warp_gpu_time);
+
     // Frees memory allocated for frames and motion vectors
+    free(gray0);
+    free(gray2);
     free(h_mv_cpu);
     free(h_mv_gpu);
     free(h_output_frame_cpu);
@@ -294,6 +334,8 @@ int main(int argc, char** argv) {
     stbi_image_free(ending_frame);
 
     // Device cleanup
+    CHECK(cudaEventDestroy(start_gpu));
+    CHECK(cudaEventDestroy(end_gpu));
     CHECK(cudaFree(d_prev_frame));
     CHECK(cudaFree(d_curr_frame));
     CHECK(cudaFree(d_prev_gray));
