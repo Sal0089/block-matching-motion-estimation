@@ -176,6 +176,7 @@ int main(int argc, char** argv) {
         (blocks_y + block_bm.y - 1) / block_bm.y
     );
 
+    // TODO
     dim3 block_warp(1, 1);
     dim3 grid_warp(1, 1);
 
