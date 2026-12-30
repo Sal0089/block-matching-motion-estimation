@@ -47,8 +47,7 @@ altrimenti non trova la cartella frames
 
 ## Implementazione naive con il linguaggio C
 
-TODO: Descrivere le scelte algoritmiche alla base delle
-implementazioni di block matching e backward warping,
+TODO: Descrivere le scelte algoritmiche alla base delle implementazioni di block matching e backward warping,
 motivando in particolare la scelta della ricerca esaustiva
 (Full Search) e del backward warping.
 
@@ -78,27 +77,22 @@ e la ground truth (frame 1), accompagnato dal valore di PSNR.
 
 ## Implementazione naive con CUDA C
 
-La prima implementazione parallela dell'algoritmo è
-contenuta nel file:
-
-`src/image_version/parallel_img_framegen_v0.cu`
+La prima implementazione parallela dell'algoritmo è contenuta nel file: `src/image_version/parallel_img_framegen_v0.cu`
 
 ### Block Matching
-
-Per la prima implementazione CUDA dell'algoritmo di block
-matching si è optato per un mapping thread-macroblocco,
-in quanto rappresenta la decomposizione più intuitiva
-del problema: elaborare i macroblocchi parallelamente
+Per la prima implementazione CUDA dell'algoritmo di block matching si è optato per un mapping thread-macroblocco,
+in quanto rappresenta la decomposizione più intuitiva del problema: elaborare i macroblocchi parallelamente
 anziché sequenzialmente.
+Dalla decomposizione del problema, considerando i parametri che sono stati scelti per la versione sequenziale, è emerso che le unità di lavoro per thread prevedono il calcolo di (2 * DIM_SEARCH_WINDOW + 1)^2 SAD, e quindi, con DIM_SEARCH_WINDOW pari a 63 si parla di 16129 SAD.
+Il numero di thread richiesti da questo mapping è pari a quello dei macroblocchi (DIM_MACRO_BLOCK = 16) e quindi date le immagini in input di risoluzione 1920x1080, si parla di 8160 macroblocchi 
 
-Il codice della versione sequenziale è stato quindi
-adattato assegnando a ciascun thread CUDA la ricerca
-esaustiva del vettore di movimento associato al rispettivo
-macroblocco.
+Per quanto riguarda la scelta della dimensione del blocco, si è inizialmente adottata una configurazione 16x16, corrispondente a 256 thread per blocco. Considerato il numero relativamente ridotto di unità di lavoro parallelizzate, si è successivamente deciso di sperimentare diverse configurazioni, anche con blocchi di dimensioni inferiori, così da aumentare il numero di thread block distribuibili sugli SM.
 
-La logica di tie-breaking della versione sequenziale
-è stata mantenuta per garantire la confrontabilità dei
-risultati tra CPU e GPU.
+La configurazione che ha restituito i migliori risultati sperimentali è quella con blocchi 8x4. Nonostante presenti un'occupancy teorica inferiore rispetto alla configurazione 16x16 (50% contro 100%), consente di ottenere tempi di esecuzione inferiori.
+
+Il codice della versione sequenziale è stato quindi adattato assegnando a ciascun thread CUDA la ricerca esaustiva del vettore di movimento associato al rispettivo macroblocco.
+
+La logica di tie-breaking della versione sequenziale è stata mantenuta per garantire la confrontabilità dei risultati tra CPU e GPU.
 
 ### Warping
 
@@ -108,9 +102,7 @@ TODO
 
 #### Block Matching
 
-Il profiling è stato effettuato mediante NVIDIA Nsight
-Compute su Google Colab, utilizzando una GPU NVIDIA Tesla T4
-(architettura Turing).
+Il profiling è stato effettuato mediante NVIDIA Nsight Compute su Google Colab, utilizzando una GPU NVIDIA Tesla T4 (architettura Turing).
 
 Il comando utilizzato è il seguente:
 
@@ -119,31 +111,22 @@ ncu --set full \
     --kernel-name regex:block_matching_gpu \
     --launch-count 1 \
     -o reports/v0_bm_full \
-    ./bin/parallel_img_framegen_v0
+    ./bin/parallel_img_framegen_v0 <dim_bm_block_x> <dim_bm_block_y> <dim_bm_warp_x> <dim_bm_warp_y>
 ```
 
-Dall'analisi del report sono emersi alcuni aspetti
-che evidenziano i limiti della prima implementazione.
+Sono stati effettuati test dapprima con configurazione 16x16 e in seguito con configurazione 8x4.
 
-**Utilizzo delle risorse**
+**16x16: utilizzo delle risorse**
 
-Il tempo di esecuzione del kernel è risultato pari a
-circa 970 ms, con uno SM Throughput di circa il 19%
-e un Memory Throughput di circa il 35%.
+Il tempo di esecuzione del kernel è risultato pari a circa 970 ms, con uno SM Throughput di circa il 19% e un Memory Throughput di circa il 35%.
 
-Entrambi i valori risultano lontani dai rispettivi picchi
-teorici. Tali metriche non sono tuttavia sufficienti
-per classificare il kernel come memory-bound, poiché
-è necessario verificare anche se il parallelismo
-esposto sia sufficiente a sfruttare adeguatamente
-le risorse della GPU.
+Entrambi i valori risultano lontani dai rispettivi picchi teorici. Tali metriche non sono tuttavia sufficienti per classificare il kernel come memory-bound, poiché è necessario verificare anche se il parallelismo esposto sia sufficiente a sfruttare adeguatamente le risorse della GPU.
 
 TODO: Aggiungere il confronto con la baseline sequenziale.
 
-**Configurazione di lancio e parallelismo**
+**16x16: configurazione di lancio e parallelismo**
 
-La configurazione iniziale prevede macroblocchi da 16x16
-pixel e thread block bidimensionali da 16x16 thread.
+La configurazione iniziale prevede macroblocchi da 16x16 pixel e thread block bidimensionali da 16x16 thread.
 
 Per immagini di risoluzione 1920x1080 si ottengono:
 
@@ -152,20 +135,34 @@ Per immagini di risoluzione 1920x1080 si ottengono:
 - una griglia di 8x5 blocchi;
 - 40 blocchi CUDA complessivi.
 
-La NVIDIA Tesla T4 dispone di 40 SM e consente
-la residenza di un massimo di 32 warp per SM.
+La NVIDIA Tesla T4 dispone di 40 SM e consente la residenza di un massimo di 32 warp per SM.
 
-Considerando che ciascun blocco CUDA contiene 8 warp
-e che vengono lanciati soltanto 40 blocchi, la quantità
-di parallelismo disponibile non consente di sfruttare
-pienamente la capacità di residenza dei warp della GPU.
+Considerando che ciascun blocco CUDA contiene 8 warp e che vengono lanciati soltanto 40 blocchi, la quantità di parallelismo disponibile non consente di sfruttare pienamente la capacità di residenza dei warp della GPU.
 
-Tale limitazione è evidenziata dalla metrica
-Waves per SM, pari a 0.25
+Tale limitazione è evidenziata dalla metrica Waves per SM, pari a 0.25
 
-Queste osservazioni motivano la sperimentazione di diverse
-dimensioni dei blocchi CUDA e, successivamente, l'adozione
-di una decomposizione del problema a granularità più fine.
+Queste osservazioni motivano la sperimentazione di diverse dimensioni dei blocchi CUDA e, successivamente, l'adozione di una decomposizione del problema a granularità più fine.
+
+**8x4: utilizzo delle risorse**
+
+**8x4: configurazione di lancio e parallelismo**
+La configurazione iniziale prevede macroblocchi da 16x16 pixel e thread block bidimensionali da 16x16 thread.
+
+Per immagini di risoluzione 1920x1080 si ottengono:
+
+- 8160 macroblocchi;
+- 32 thread per blocco CUDA;
+- una griglia di 8x5 blocchi;
+- 255 blocchi CUDA complessivi.
+
+La NVIDIA Tesla T4 dispone di 40 SM e consente la residenza di un massimo di 32 warp per SM.
+
+Considerando che ciascun blocco CUDA contiene 8 warp e che vengono lanciati soltanto 40 blocchi, la quantità di parallelismo disponibile non consente di sfruttare pienamente la capacità di residenza dei warp della GPU.
+
+Tale limitazione è evidenziata dalla metrica Waves per SM, pari a 0.40
+
+Queste osservazioni motivano la sperimentazione di diverse dimensioni dei blocchi CUDA e, successivamente, l'adozione di una decomposizione del problema a granularità più fine.
+
 
 #### Warping
 

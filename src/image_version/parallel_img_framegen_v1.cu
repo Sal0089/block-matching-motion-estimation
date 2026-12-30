@@ -3,12 +3,21 @@
 #include <string.h>
 #include <stdbool.h>
 #include <limits.h>
+#include <time.h>
 #define STB_IMAGE_IMPLEMENTATION
 #include "libs/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "libs/stb_image_write.h"
 #include "libs/motion_interp.h"
 #include "libs/motion_utils.h"
+
+// New structure to support block matching
+typedef struct {
+    int sad;
+    int distance;
+    int dx;
+    int dy;
+} Candidate;
 
 // Error checking macro
 #define CHECK(call) \
@@ -22,47 +31,70 @@
     } \
 }
 
-// Block matching naive parallel implementation: a thread is mapped to a macroblock
+// Block matching parallel implementation: a thread block is mapped to a macroblock
 __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
-    // Gets the coordinates of the associated macroblock
-    int mb_x = blockIdx.x * blockDim.x + threadIdx.x;
-    int mb_y = blockIdx.y * blockDim.y + threadIdx.y;
-    
-    int dx, dy;
-    int num_mb_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
-    int num_mb_y = (height + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    // Determines thread idx
+    int tid = threadIdx.x;
+    int num_threads = blockDim.x;
 
-    // Boundary check
-    if (mb_x >= num_mb_x || mb_y >= num_mb_y) return;
+    // Gets the dimension of the search window side
+    int side = (2 * DIM_SEARCH_WINDOW + 1);
+    int num_candidates = side * side;
 
     // Determines macroblock origin in pixel coordinates
-    int pixel_x = mb_x * DIM_MACRO_BLOCK;
-    int pixel_y = mb_y * DIM_MACRO_BLOCK;
-    
+    int pixel_x = blockIdx.x * DIM_MACRO_BLOCK;
+    int pixel_y = blockIdx.y * DIM_MACRO_BLOCK;
+
+    // Variable that tracks the minimum value of SAD found by a single thread (if it computes more than one SAD)
     int best_sad = INT_MAX;
     int best_dist = INT_MAX;
     int best_dx = 0;
     int best_dy = 0;
 
-    for (dy = -DIM_SEARCH_WINDOW; dy <= DIM_SEARCH_WINDOW; dy++) {
-        for (dx = -DIM_SEARCH_WINDOW; dx <= DIM_SEARCH_WINDOW; dx++) {
-            int sad = compute_sad(curr_frame, next_frame, pixel_x, pixel_y, dx, dy, width, height);
-            int dist = dx * dx + dy * dy;
+    // Array of candidates to store the best one for each macroblock
+    extern __shared__ Candidate local_best[];
 
-            // Tie-breaking logic that must be followed to get comparable results between CPU and GPU
-            if (sad < best_sad || (sad == best_sad && dist < best_dist) ||
-                (sad == best_sad && dist == best_dist && (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
-                best_sad = sad;
-                best_dist = dist;
-                best_dx = dx;
-                best_dy = dy;
-            }
+    // For more clarity the computation of the coordinates of the motion vectors have been separated in two substages
+    for (int c = tid; c < num_candidates; c += num_threads) {
+        // 1: computes the coordinates of current candidate
+        int candidate_x = c % side;
+        int candidate_y = c / side;
+
+        // 2: computes the motion vector coordinates by subtracting the radius of the search window
+        int dx = candidate_x - DIM_SEARCH_WINDOW;
+        int dy = candidate_y - DIM_SEARCH_WINDOW;
+
+        // Computes SAD for the related candidate
+        int sad = compute_sad(curr_frame, next_frame, pixel_x, pixel_y, dx, dy, width, height);
+
+        // If needed, updates thread-local minimum, eventually using same tie-breaking strategy as CPU
+        int dist = dx * dx + dy * dy;
+
+        if (sad < best_sad ||
+           (sad == best_sad && dist < best_dist) ||
+           (sad == best_sad && dist == best_dist &&
+           (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
+
+            best_sad = sad;
+            best_dist = dist;
+            best_dx = dx;
+            best_dy = dy;
         }
+
+        local_best[c].distance = best_dist;
+        local_best[c].dx = dx;
+        local_best[c].dy = dy;
+        local_best[c].sad = best_sad;
     }
 
-    int mv_idx = mb_y * num_mb_x + mb_x;
-    motion_vectors[mv_idx].x = best_dx;
-    motion_vectors[mv_idx].y = best_dy;
+    // At this point each thread has computed its local best candidate
+    // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
+    for (int stride = blockDim.x; stride > 0; stride /= 2) {
+        if (tid < stride) {
+            // TODO
+        }
+        __syncthreads();
+    }
 }
 
 __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
@@ -115,6 +147,17 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
 }
 
 int main(int argc, char** argv) {
+    // Gets kernel launch configuration parameters
+    if (argc != 5) {
+        fprintf(stderr, "Usage: %s bm_x bm_y warp_x warp_y\n", argv[0]);
+        return 1;
+    }
+    
+    const int bm_block_x = atoi(argv[1]);
+    const int bm_block_y = atoi(argv[2]);
+    const int warp_block_x = atoi(argv[3]);
+    const int warp_block_y = atoi(argv[4]);
+
     int width0, width1, height0, height1, channels0, channels1; 
 
     // Loads the frames
@@ -170,15 +213,19 @@ int main(int argc, char** argv) {
     }
 
     /* KERNEL CONFIGURATIONS */
-    dim3 block_bm(16, 16);
+    dim3 block_bm(bm_block_x, bm_block_y);
     dim3 grid_bm(
         (blocks_x + block_bm.x - 1) / block_bm.x,
         (blocks_y + block_bm.y - 1) / block_bm.y
     );
+    size_t shared_mem_size = block_bm.x * sizeof(Candidate);
 
     // TODO
-    dim3 block_warp(1, 1);
-    dim3 grid_warp(1, 1);
+    dim3 block_warp(warp_block_x, warp_block_y);
+    dim3 grid_warp(
+        (blocks_x + block_warp.x - 1) / block_warp.x,
+        (blocks_y + block_warp.y - 1) / block_warp.y
+    );
 
     // Human eye detects variation in motion through luminance
     // hence the frames are converted to grayscale to reduce workload by one third
@@ -214,25 +261,38 @@ int main(int argc, char** argv) {
     CHECK(cudaMemcpy(d_curr_gray, gray2, gray_size, cudaMemcpyHostToDevice));
 
     /* BLOCK MATCHING ALGORITHM */
+    // Uses cudaEvents to measure the kernel's execution time
+    cudaEvent_t start_gpu, end_gpu;
+
+    // Initializes cudaEvents
+    CHECK(cudaEventCreate(&start_gpu));
+    CHECK(cudaEventCreate(&end_gpu));
+
+    CHECK(cudaEventRecord(start_gpu)); // tracks starting time
     // Motion estimation between previous and current frame -- GPU
-    block_matching_gpu<<<grid_bm, block_bm>>>(d_prev_gray, d_curr_gray, d_motion_vectors, width0, height0);
-    CHECK(cudaGetLastError());
+    block_matching_gpu<<<grid_bm, block_bm, shared_mem_size>>>(d_prev_gray, d_curr_gray, d_motion_vectors, width0, height0);
+    CHECK(cudaEventRecord(end_gpu)); // tracks ending time
+    CHECK(cudaEventSynchronize(end_gpu));
+
+    // Computes elapsed time for block matching
+    float bm_gpu_time;
+    CHECK(cudaEventElapsedTime(&bm_gpu_time, start_gpu, end_gpu));
+
+    CHECK(cudaGetLastError()); // checks for errors
+
     // Motion estimation between previous and current frame -- CPU
+    clock_t start_cpu = clock();
     block_matching_cpu(gray0, gray2, h_mv_cpu, width0, height0);
+    clock_t end_cpu = clock();
+    double bm_cpu_time = (double)(end_cpu - start_cpu) / CLOCKS_PER_SEC * 1000.0;
     
     // Waits for the output of the GPU and gets the results
-    CHECK(cudaDeviceSynchronize());
     CHECK(cudaMemcpy(h_mv_gpu, d_motion_vectors, sizeof(MotionVector) * (size_t)blocks_x * blocks_y, cudaMemcpyDeviceToHost));
     
     // Verifies the correctness of GPU's motion vectors
     printf("\nChecks for correctness of block matching...\n");
     bool correct = verify_block_matching(h_mv_cpu, h_mv_gpu, (size_t)blocks_x * blocks_y);
     printf(correct ? "Motion Vectors are identical between GPU and CPU\n" : "ERROR: Motion Vectors are NOT identical between GPU and CPU\n");
-
-    // The motion vectors calculated will be now applied to all 3 of the RGB channels
-    // grayscale frames are no longer useful and can now be freed
-    free(gray0);
-    free(gray2);
 
     // Execute Motion Compensations (Backward Warping)
     unsigned char *h_output_frame_cpu = (unsigned char*)malloc(frame_size);
@@ -260,15 +320,26 @@ int main(int argc, char** argv) {
     }
 
     /* WARPING ALGORITHM */
+    // Uses cudaEvents to measure the kernel's execution time
     // Generates middle interpolated frame -- GPU
+    CHECK(cudaEventRecord(start_gpu));
     warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0);
+    CHECK(cudaEventRecord(end_gpu));
     CHECK(cudaGetLastError());
+    // Tracks ending time
+    CHECK(cudaEventSynchronize(end_gpu));
+
+    // Computes elapsed time for block matching
+    float warp_gpu_time;
+    CHECK(cudaEventElapsedTime(&warp_gpu_time, start_gpu, end_gpu));
 
     // Generates middle interpolated frame -- CPU
+    start_cpu = clock();
     warping_cpu(starting_frame, ending_frame, h_mv_cpu, h_output_frame_cpu, width0, height0);
+    end_cpu = clock();
+    double warp_cpu_time = (double)(end_cpu - start_cpu) / CLOCKS_PER_SEC * 1000.0;
 
     // Waits for the output of the GPU and gets the results
-    CHECK(cudaDeviceSynchronize());
     CHECK(cudaMemcpy(h_output_frame_gpu, d_interp_frame, frame_size, cudaMemcpyDeviceToHost));
 
     // Verifies the correctness of GPU's motion vectors
@@ -284,7 +355,19 @@ int main(int argc, char** argv) {
     stbi_write_png("data/frames/frame1_interp_cpu.png", width0, height0, CHANNELS, h_output_frame_cpu, width0 * CHANNELS);
     stbi_write_png("data/frames/frame1_interp_gpu.png", width0, height0, CHANNELS, h_output_frame_gpu, width0 * CHANNELS);
 
+    // Prints statistics
+    printf("BLOCK MATCHING STATISTICS:\n");
+    printf("Block matching CPU time: %.3f\n", bm_cpu_time);
+    printf("Block matching GPU time: %.3f\n", bm_gpu_time);
+    printf("Block matching Speedup: %.2f\n", bm_cpu_time / bm_gpu_time);
+    printf("BACKWARD WARPING STATISTICS:\n");
+    printf("Backward Warping CPU time: %.3f\n", warp_cpu_time);
+    printf("Backward Warping GPU time: %.3f\n", warp_gpu_time);
+    printf("Warping Speedup: %.2f\n", warp_cpu_time / warp_gpu_time);
+
     // Frees memory allocated for frames and motion vectors
+    free(gray0);
+    free(gray2);
     free(h_mv_cpu);
     free(h_mv_gpu);
     free(h_output_frame_cpu);
@@ -294,6 +377,8 @@ int main(int argc, char** argv) {
     stbi_image_free(ending_frame);
 
     // Device cleanup
+    CHECK(cudaEventDestroy(start_gpu));
+    CHECK(cudaEventDestroy(end_gpu));
     CHECK(cudaFree(d_prev_frame));
     CHECK(cudaFree(d_curr_frame));
     CHECK(cudaFree(d_prev_gray));
