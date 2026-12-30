@@ -77,13 +77,10 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
             best_dx = dx;
             best_dy = dy;
         }
-        local_best[c].distance = best_dist;
-        local_best[c].dx = dx;
-        local_best[c].dy = dy;
-        local_best[c].sad = best_sad;
     }
 
-    // At this point each thread has computed its local best candidate
+    __syncthreads(); // ensures that all thread have written the respective candidates in shared memory
+
     // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
     for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
         if (tid < stride) {
@@ -164,8 +161,8 @@ int main(int argc, char** argv) {
     }
     
     const int bm_blocks = atoi(argv[1]);
-    const int warp_block_x = atoi(argv[3]);
-    const int warp_block_y = atoi(argv[4]);
+    const int warp_block_x = atoi(argv[2]);
+    const int warp_block_y = atoi(argv[3]);
 
     int width0, width1, height0, height1, channels0, channels1; 
 
