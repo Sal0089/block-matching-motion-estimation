@@ -1,10 +1,6 @@
 # Block Matching Motion Estimation and Backward Warping
 
-In questo documento viene descritto il percorso di sviluppo
-del progetto, partendo dall'implementazione sequenziale e
-discutendo le decisioni progettuali e le ottimizzazioni
-introdotte nelle successive implementazioni CUDA sulla base
-dei risultati ottenuti attraverso il profiling.
+In questo documento viene descritto il percorso di sviluppo del progetto, partendo dall'implementazione sequenziale e discutendo le decisioni progettuali e le ottimizzazioni introdotte nelle successive implementazioni CUDA sulla base dei risultati ottenuti attraverso il profiling.
 
 Sono presenti due versioni del programma:
 * **image**: è la versione su cui ci si è incentrati per lo sviluppo e le ottimizzazioni incrementali del programma CUDA. Va considerata come l'oggetto di interesse principale di questo progetto.
@@ -48,32 +44,23 @@ altrimenti non trova la cartella frames
 ## Implementazione naive con il linguaggio C
 
 TODO: Descrivere le scelte algoritmiche alla base delle implementazioni di block matching e backward warping,
-motivando in particolare la scelta della ricerca esaustiva
-(Full Search) e del backward warping.
+motivando in particolare la scelta della ricerca esaustiva (Full Search) e del backward warping.
 
 ### Dataset di partenza
 
-Per gran parte dei test sono stati utilizzati tre frame
-consecutivi a colori, con risoluzione 1920x1080.
+Per gran parte dei test sono stati utilizzati tre frame consecutivi a colori, con risoluzione 1920x1080.
 
-Il frame 0 e il frame 2 costituiscono gli input
-dell'algoritmo, mentre il frame 1 viene utilizzato come
-ground truth per valutare la qualità del frame interpolato.
+Il frame 0 e il frame 2 costituiscono gli input dell'algoritmo, mentre il frame 1 viene utilizzato come ground truth per valutare la qualità del frame interpolato.
 
-Il block matching viene effettuato sulle corrispondenti
-immagini in scala di grigi.
+Il block matching viene effettuato sulle corrispondenti immagini in scala di grigi.
 
-TODO: Inserire i frame 0 e 2 della sequenza della pallina
-da tennis.
+TODO: Inserire i frame 0 e 2 della sequenza della pallina da tennis.
 
 ### Risultati
 
-TODO: Riportare i tempi di esecuzione della versione
-sequenziale, utilizzati come baseline per il calcolo dello
-speedup delle successive implementazioni CUDA.
+TODO: Riportare i tempi di esecuzione della versione sequenziale, utilizzati come baseline per il calcolo dello speedup delle successive implementazioni CUDA.
 
-Riportare inoltre il confronto tra il frame interpolato
-e la ground truth (frame 1), accompagnato dal valore di PSNR.
+Riportare inoltre il confronto tra il frame interpolato e la ground truth (frame 1), accompagnato dal valore di PSNR.
 
 ## Implementazione naive con CUDA C
 
@@ -111,7 +98,7 @@ ncu --set full \
     --kernel-name regex:block_matching_gpu \
     --launch-count 1 \
     -o reports/v0_bm_full \
-    ./bin/parallel_img_framegen_v0 <dim_bm_block_x> <dim_bm_block_y> <dim_bm_warp_x> <dim_bm_warp_y>
+    ./bin/parallel_img_framegen_v0 <dim_bm_block_x> <dim_bm_block_y> <dim_warp_block_x> <dim_warp_block_y>
 ```
 
 Sono stati effettuati test dapprima con configurazione 16x16 e in seguito con configurazione 8x4.
@@ -171,9 +158,7 @@ il profiling del kernel di warping.
 
 ## Prime ottimizzazioni
 
-In questa sezione vengono discusse le ottimizzazioni
-introdotte a partire dall'implementazione naive,
-contenute nel file:
+In questa sezione vengono discusse le ottimizzazioni introdotte a partire dall'implementazione naive, contenute nel file:
 
 `src/image_version/parallel_img_framegen_v1.cu`
 

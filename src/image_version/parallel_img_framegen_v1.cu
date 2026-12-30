@@ -4,12 +4,12 @@
 #include <stdbool.h>
 #include <limits.h>
 #include <time.h>
+#include "libs/motion_interp.h"
+#include "libs/motion_utils.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include "libs/stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "libs/stb_image_write.h"
-#include "libs/motion_interp.h"
-#include "libs/motion_utils.h"
 
 // New structure to support block matching
 typedef struct {
@@ -20,8 +20,7 @@ typedef struct {
 } Candidate;
 
 // Error checking macro
-#define CHECK(call) \
-{ \
+#define CHECK(call) { \
     const cudaError_t error = call; \
     if (error != cudaSuccess) \
     { \
@@ -33,7 +32,7 @@ typedef struct {
 
 // Block matching parallel implementation: a thread block is mapped to a macroblock
 __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
-    // Determines thread idx
+    // Determines thread idx (local)
     int tid = threadIdx.x;
     int num_threads = blockDim.x;
 
@@ -68,19 +67,16 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
         int sad = compute_sad(curr_frame, next_frame, pixel_x, pixel_y, dx, dy, width, height);
 
         // If needed, updates thread-local minimum, eventually using same tie-breaking strategy as CPU
-        int dist = dx * dx + dy * dy;
-
+        int dist = dx * dx + dy * dy; // uses quadratic distance to avoid sqrt
         if (sad < best_sad ||
            (sad == best_sad && dist < best_dist) ||
-           (sad == best_sad && dist == best_dist &&
-           (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
-
+           (sad == best_sad && dist == best_dist && (dy < best_dy || (dy == best_dy && dx < best_dx)))) 
+        {
             best_sad = sad;
             best_dist = dist;
             best_dx = dx;
             best_dy = dy;
         }
-
         local_best[c].distance = best_dist;
         local_best[c].dx = dx;
         local_best[c].dy = dy;
@@ -89,11 +85,25 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
 
     // At this point each thread has computed its local best candidate
     // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
-    for (int stride = blockDim.x; stride > 0; stride /= 2) {
+    for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
         if (tid < stride) {
-            // TODO
-        }
+            Candidate a = local_best[tid];
+            Candidate b = local_best[tid + stride];
+            if (b.sad < a.sad ||
+               (b.sad == a.sad && b.distance < a.distance) ||
+               (b.sad == a.sad && b.distance == a.distance && (b.dy < a.dy || (b.dy == a.dy && b.dx < a.dx)))) 
+            {
+                local_best[tid] = b;
+            } 
+        } 
         __syncthreads();
+    }
+
+    // Only one thread of the block can update the array motion_vectors (for example tid=0)
+    if (tid == 0) {
+        int mv_idx = blockIdx.y * gridDim.x + blockIdx.x;
+        motion_vectors[mv_idx].x = local_best[0].dx;
+        motion_vectors[mv_idx].y = local_best[0].dy;
     }
 }
 
@@ -148,13 +158,12 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
 
 int main(int argc, char** argv) {
     // Gets kernel launch configuration parameters
-    if (argc != 5) {
-        fprintf(stderr, "Usage: %s bm_x bm_y warp_x warp_y\n", argv[0]);
+    if (argc != 4) {
+        fprintf(stderr, "Usage: %s bm_blocks warp_x warp_y\n", argv[0]);
         return 1;
     }
     
-    const int bm_block_x = atoi(argv[1]);
-    const int bm_block_y = atoi(argv[2]);
+    const int bm_blocks = atoi(argv[1]);
     const int warp_block_x = atoi(argv[3]);
     const int warp_block_y = atoi(argv[4]);
 
@@ -213,11 +222,8 @@ int main(int argc, char** argv) {
     }
 
     /* KERNEL CONFIGURATIONS */
-    dim3 block_bm(bm_block_x, bm_block_y);
-    dim3 grid_bm(
-        (blocks_x + block_bm.x - 1) / block_bm.x,
-        (blocks_y + block_bm.y - 1) / block_bm.y
-    );
+    dim3 block_bm(bm_blocks); // no need to have 2D blocks
+    dim3 grid_bm(blocks_x, blocks_y); // same structure of the frames
     size_t shared_mem_size = block_bm.x * sizeof(Candidate);
 
     // TODO

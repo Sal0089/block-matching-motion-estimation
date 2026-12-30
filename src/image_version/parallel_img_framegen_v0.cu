@@ -48,8 +48,8 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
     for (dy = -DIM_SEARCH_WINDOW; dy <= DIM_SEARCH_WINDOW; dy++) {
         for (dx = -DIM_SEARCH_WINDOW; dx <= DIM_SEARCH_WINDOW; dx++) {
             int sad = compute_sad(curr_frame, next_frame, pixel_x, pixel_y, dx, dy, width, height);
-            int dist = dx * dx + dy * dy;
-
+            
+            int dist = dx * dx + dy * dy; // uses quadratic distance to avoid sqrt
             // Tie-breaking logic that must be followed to get comparable results between CPU and GPU
             if (sad < best_sad || (sad == best_sad && dist < best_dist) ||
                 (sad == best_sad && dist == best_dist && (dy < best_dy || (dy == best_dy && dx < best_dx)))) {
