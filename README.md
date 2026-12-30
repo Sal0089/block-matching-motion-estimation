@@ -86,6 +86,8 @@ La logica di tie-breaking della versione sequenziale è stata mantenuta per gara
 ### Warping
 V0:
     Dato il limitato margine di miglioramento previsto per questa funzione si è optato per un port diretto della versione CPU, ogni thread gestisce un pixel e i 3 canali colore associati ad esso.
+V1: 
+    I dati che sono disponibili già dal main vengono passati come argomento e non più calcolati all'interno del kernel, le variabili che non cambiano sono etichettate come costanti ("const"), gli indirizzi e i pesi sono spostati fuori dal loop for per evitare di doverli ricalcolare ad ogni iterazione.
 
 ### Risultati e confronto con la baseline sequenziale
 

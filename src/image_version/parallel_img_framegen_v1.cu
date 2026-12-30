@@ -107,7 +107,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
     }
 }
 
-__global__ void warping_gpu(__restrict__ unsigned char *start_frame, __restrict__ unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height, int num_mb_x) {
+__global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height, int num_mb_x) {
     
     int idx_x = blockIdx.x * blockDim.x + threadIdx.x;
     int idx_y = blockIdx.y * blockDim.y + threadIdx.y;
