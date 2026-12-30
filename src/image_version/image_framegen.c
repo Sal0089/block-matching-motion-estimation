@@ -73,12 +73,12 @@ int main(int argc, char** argv) {
     }
 
     /* BLOCK MATCHING MOTION ESTIMATION */
-    clock_t start = clock(); // start timestamp 
+    clock_t iStart = clock(); // start timestamp 
     block_matching_cpu(gray0, gray2, motion_vectors, width0, height0);
     clock_t end = clock();   // end timestamp
-    double bm_time = (double)(end - start) / CLOCKS_PER_SEC * 1000.0;
+    double bm_iElapsed = (double)(end - iStart) / CLOCKS_PER_SEC * 1000.0;
     // Prints block matching stats
-    printf("CPU time for Block Matching: %.3f ms\n", bm_time);
+    printf("CPU time for Block Matching: %.3f ms\n", bm_iElapsed);
 
     /* MOTION-COMPENSATED BACKWARD WARPING */
     unsigned char *output_frame = malloc(sizeof(unsigned char) * (size_t)width0 * height0 * CHANNELS);
@@ -88,14 +88,16 @@ int main(int argc, char** argv) {
         stbi_image_free(true_frame);
         stbi_image_free(ending_frame);
         free(motion_vectors);
+        free(gray0);
+        free(gray2);
         return 1;
     }
 
-    start = clock();
+    iStart = clock();
     warping_cpu(starting_frame, ending_frame, motion_vectors, output_frame, width0, height0);
     end = clock();
-    double warp_time = (double)(end - start) / CLOCKS_PER_SEC * 1000.0;
-    printf("CPU time for Backward Warping: %.3f ms\n", warp_time);
+    double warp_iElapsed = (double)(end - iStart) / CLOCKS_PER_SEC * 1000.0;
+    printf("CPU time for Backward Warping: %.3f ms\n", warp_iElapsed);
 
     // Calculates and prints PSNR between generated frame and ground truth
     double psnr = compute_psnr(output_frame, true_frame, width0, height0);

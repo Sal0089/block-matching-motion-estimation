@@ -14,15 +14,13 @@ Sono presenti due versioni del programma:
 - [Prime ottimizzazioni](#prime-ottimizzazioni)
 
 ## TODO - Come compilare
-Per far funzionare video_framegen se vuoi vederlo in
-azione devi installare un pacchetto
+Per far funzionare video_framegen occorre installare un pacchetto esterno:
 
 	winget install -e --id Gyan.FFmpeg
 
 
 Il file compile.bat serve a compilare tutto in
-maniera automatica, immagino tu stia lavorando su
-windows (niente bash :/ ), nello specifico:
+maniera automatica (file batchscript per l'uso in windows) nello specifico:
 - .\compile.bat 		// compila tutto
 - .\compile.bat algo 	// compila solo la "nostra
 		 				// libreria" nella cartella
@@ -32,19 +30,23 @@ windows (niente bash :/ ), nello specifico:
 
 ###########################################################
 
-Infine, gli eseguibili stanno nella cartella bin.
-Affinché i programmi funzionino devi lanciarli dalla
+Infine, gli eseguibili sono contenuti nella cartella "bin".
+Affinché i programmi funzionino occorre lanciarli dalla
 root ("block-matching-motion-estimation") includendo
-il bin nel percorso, quindi per esempio:
+il bin nel percorso, in modo da permettere all'eseguibile di vedere la cartella frames, quindi per esempio:
 
-.\bin\image_framegen.exe	// al costo di un tab...
-
-altrimenti non trova la cartella frames
+.\bin\image_framegen.exe
 
 ## Implementazione naive con il linguaggio C
 
 TODO: Descrivere le scelte algoritmiche alla base delle implementazioni di block matching e backward warping,
 motivando in particolare la scelta della ricerca esaustiva (Full Search) e del backward warping.
+
+
+... la scelta del Backward Warping si deve alla facilità nell'implementazione e all'affidabilità rispetto alla sua controparte il Forward Warping. Nella variante Backward si itera sui pixel dell'immagine in output, riempiendola man mano con i dati ottenuti (interpolando quando necessario) dai pixel delle immagini al tempo t=0 (dove quella in output corrisponde al tempo t=1). Una volta ottenuto l'array di vettori di moto, prodotto della funzione di Block Matching, viene applicato ad ogni pixel dell'immagine-guida il vettore corrispondente e si ottiene così la nuova posizione, a questo punto luminanza e colori (3 canali RGB) vengono reintegrati e assegnati a questo nuovo pixel. Nella variante Forward il calcolo viene effettuato a partire dall'immagine guida, da qui si applica il campo di vettori di moto e si prova a scrivere il risultato nel pixel di destinazione dell'immagine di output. Qui sorgono due potenziali problemi:
+1) dato che più vettori possono puntare allo stesso pixel nell'immagine di output (si pensi ad un libro che si chiude, in tal caso i pixel di due pagine convergono sulla stessa posizione) possono verificarsi situazione di contesa o di corsa tra thread;
+2) oltre a convergere però degli oggetti in una sequenza di immagini possono anche divergere, questo crea dei buchi, nessuno dei vettori calcolati punta nella regione in cui si è verificata la divergenza e quindi non viene riempita.
+I due problemi hanno radice comune, ovvero thread che provano a scrivere "ciecamente" su una tela vuota, il Backward Warping risolve questo problema spostando il punto di vista/elaborazione, infatti in questo caso è la tela vuota che tira a sé i pixel sapendo che ogni regione della sua tela va riempita. Nella nostra implementazione si è applicato un Backward Warping bidirezionale simmetrico: normalmente si può calcolare un campo di vettori di moto arbitrariamente o analizzando solo frame passati, noi abbiamo scelto di calcolarlo a partire da un frame iniziale e uno finale per poi dimezzare l'intensità di tutti i vettori per ottenere un'immagine di transizione tra le due immagini-guida. È bidirezionale perché si usano contributi pesati da entrambi i frame (frame 0 e frame 2) e ne si fa una media, è simmetrico poiché un unico vettore è applicato con stessa intensità ma verso opposto ad entrambi i frame.
 
 ### Dataset di partenza
 
@@ -82,8 +84,8 @@ Il codice della versione sequenziale è stato quindi adattato assegnando a ciasc
 La logica di tie-breaking della versione sequenziale è stata mantenuta per garantire la confrontabilità dei risultati tra CPU e GPU.
 
 ### Warping
-
-TODO
+V0:
+    Dato il limitato margine di miglioramento previsto per questa funzione si è optato per un port diretto della versione CPU, ogni thread gestisce un pixel e i 3 canali colore associati ad esso.
 
 ### Risultati e confronto con la baseline sequenziale
 

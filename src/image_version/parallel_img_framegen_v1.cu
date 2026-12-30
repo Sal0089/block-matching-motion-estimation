@@ -108,50 +108,32 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
 }
 
 __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
-    float t = 1.0/2.0;
-    int x, y, bx, by;
-    // Gets the coordinates of the associated macroblock
-    int mb_x = blockIdx.x * blockDim.x + threadIdx.x;
-    int mb_y = blockIdx.y * blockDim.y + threadIdx.y;
+    
+    int idx_x = blockIdx.x * blockDim.x + threadIdx.x;
+    int idx_y = blockIdx.y * blockDim.y + threadIdx.y;
 
-    int num_mb_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
-    int num_mb_y = (height + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+    if (idx_x < width && idx_y < height){
 
-    // Boundary check
-    if (mb_x >= num_mb_x || mb_y >= num_mb_y) return;
+        // Gets coordinates of the associated pixel
+        const int mb_x = idx_x / DIM_MACRO_BLOCK;
+        const int mb_y = idx_y / DIM_MACRO_BLOCK;
 
-    for(by = 0; by < DIM_MACRO_BLOCK; by++) {
-        for(bx = 0; bx < DIM_MACRO_BLOCK; bx++) {
-            x = mb_x * DIM_MACRO_BLOCK + bx;
-            y = mb_y * DIM_MACRO_BLOCK + by;
+        // Pixels from frame0, output_frame, frame2
+        float p0, p1, p2;
+        // weight
+        float t = 0.5f;
 
-            if (x >= width || y >= height) continue;
+        // idx of corrispondent motion vector
+        int mv_idx = mb_y * (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK + mb_x;
+        MotionVector mv = motion_vectors[mv_idx];
 
-            int mv_idx = mb_y * num_mb_x + mb_x;
-            int dx = motion_vectors[mv_idx].x;
-            int dy = motion_vectors[mv_idx].y;
+        // Performs bilinear interpolation for each channel
+        for (int c = 0; c < CHANNELS; c++) {
+            p0 = bilinear_interpolation(start_frame, idx_x - t * (float)mv.x,          idx_y - t * (float)mv.y,          width, height, c);
+            p2 = bilinear_interpolation(end_frame,   idx_x + (1.0f - t) * (float)mv.x, idx_y + (1.0f - t) * (float)mv.y, width, height, c);
+            p1 = (1.0f - t) * p0 + t * p2;
 
-            // Computes the pixel coordinates in the previous and next frames
-            int prev_x = x - dx;
-            int prev_y = y - dy;
-            int next_x = x + dx;
-            int next_y = y + dy;
-
-            // Clamps the coordinates to ensure they are within bounds
-            prev_x = max(0, min(prev_x, width - 1));
-            prev_y = max(0, min(prev_y, height - 1));
-            next_x = max(0, min(next_x, width - 1));
-            next_y = max(0, min(next_y, height - 1));
-
-            // Computes the linear indices for the pixel locations
-            int prev_idx = (prev_y * width + prev_x) * CHANNELS;
-            int next_idx = (next_y * width + next_x) * CHANNELS;
-            int out_idx  = (y * width + x) * CHANNELS;
-
-            // Performs bilinear interpolation for each channel
-            for (int c = 0; c < CHANNELS; c++) {
-                output_buffer[out_idx + c] = (unsigned char)((1.0f - t) * start_frame[prev_idx + c] + t * end_frame[next_idx + c]);
-            }
+            output_buffer[(idx_y * width + idx_x) * CHANNELS + c] = (unsigned char)clamping((int)(p1 + 0.5f), 256);
         }
     }
 }

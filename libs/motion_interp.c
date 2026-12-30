@@ -7,17 +7,18 @@
 #include "motion_utils.h"
 
 unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height) {
-    unsigned char* gray_frame = malloc(width * height);
+    size_t num_pixels = (size_t)width * height;
+    unsigned char* gray_frame = malloc(num_pixels);
     if (!gray_frame) {
         fprintf(stderr, "Error during dynamic allocation of gray_frame\n");
         return NULL;
     }
 
     for (int i = 0; i < width * height; i++) {
-        int r = rgb_frame[i * CHANNELS];
-        int g = rgb_frame[i * CHANNELS + 1];
-        int b = rgb_frame[i * CHANNELS + 2];
-        gray_frame[i] = (unsigned char)(0.299f * r + 0.587f * g + 0.114f * b); // luminance formula
+        int R = rgb_frame[i * CHANNELS];
+        int G = rgb_frame[i * CHANNELS + 1];
+        int B = rgb_frame[i * CHANNELS + 2];
+        gray_frame[i] = (unsigned char)(0.299f * R + 0.587f * G + 0.114f * B); // luminance formula
     }
     return gray_frame;
 }
@@ -126,22 +127,23 @@ void warping_cpu(unsigned char *start_frame, unsigned char * end_frame, MotionVe
     float t = 0.5f;
     int x, y, bx, by;
     int blocks_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK; // Use "ceil" logic
+    MotionVector motion_vector;
+    float p0, p1, p2; //p0 from frame0, p1 from output_frame, p2 from frame2
+    int rounded_p1;
     for (y = 0; y < height; y++) {
         by = y / DIM_MACRO_BLOCK;
         for (x = 0; x < width; x++) {
             bx = x / DIM_MACRO_BLOCK; 
-            MotionVector motion_vector = motion_vectors[by * blocks_x + bx];
+            motion_vector = motion_vectors[by * blocks_x + bx];
             //for each channel color
             for(int c = 0; c < CHANNELS; c++){
                 // Extracts pixel intensities from the frames
-                float p0, p1, blended;
-                int rounded;
-                p0 = bilinear_interpolation(start_frame, x - t * (float)motion_vector.x, y - t * (float)motion_vector.y, width, height, c);
-                p1 = bilinear_interpolation(end_frame,   x + (1.0f - t) * (float)motion_vector.x, y + (1.0f - t) * (float)motion_vector.y, width, height, c);
+                p0 = bilinear_interpolation(start_frame, x - t * (float)motion_vector.x,          y - t * (float)motion_vector.y,          width, height, c);
+                p2 = bilinear_interpolation(end_frame,   x + (1.0f - t) * (float)motion_vector.x, y + (1.0f - t) * (float)motion_vector.y, width, height, c);
                 // Weighted sum of the pixels with t as weight
-                blended = (1.0f - t) * p0 + t * p1;
-                rounded = (int)(blended + 0.5f);
-                output_buffer[(y * width + x) * CHANNELS + c] = (unsigned char)clamping(rounded, 256);
+                p1 = (1.0f - t) * p0 + t * p2;
+                rounded_p1 = (int)(p1 + 0.5f);
+                output_buffer[(y * width + x) * CHANNELS + c] = (unsigned char)clamping(rounded_p1, 256);
             }
         }
     }
