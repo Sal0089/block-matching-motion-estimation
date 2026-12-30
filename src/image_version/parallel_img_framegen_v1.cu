@@ -107,7 +107,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
     }
 }
 
-__global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height) {
+__global__ void warping_gpu(__restrict__ unsigned char *start_frame, __restrict__ unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height, int num_mb_x) {
     
     int idx_x = blockIdx.x * blockDim.x + threadIdx.x;
     int idx_y = blockIdx.y * blockDim.y + threadIdx.y;
@@ -121,19 +121,25 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
         // Pixels from frame0, output_frame, frame2
         float p0, p1, p2;
         // weight
-        float t = 0.5f;
+        const float t = 0.5f;
 
         // idx of corrispondent motion vector
-        int mv_idx = mb_y * (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK + mb_x;
-        MotionVector mv = motion_vectors[mv_idx];
+        MotionVector mv = motion_vectors[mb_y * num_mb_x + mb_x];
+        const float weight_f = (1.0f - t);
+        const int output_idx = (idx_y * width + idx_x) * CHANNELS;
+        float target_x0 = idx_x - t * (float)mv.x;
+        float target_y0 = idx_y - t * (float)mv.y;
+        float target_x2 = idx_x + weight_f * (float)mv.x;
+        float target_y2 = idx_y + weight_f * (float)mv.y;
+
 
         // Performs bilinear interpolation for each channel
         for (int c = 0; c < CHANNELS; c++) {
-            p0 = bilinear_interpolation(start_frame, idx_x - t * (float)mv.x,          idx_y - t * (float)mv.y,          width, height, c);
-            p2 = bilinear_interpolation(end_frame,   idx_x + (1.0f - t) * (float)mv.x, idx_y + (1.0f - t) * (float)mv.y, width, height, c);
+            p0 = bilinear_interpolation(start_frame, target_x0, target_y0, width, height, c);
+            p2 = bilinear_interpolation(end_frame,   target_x2, target_y2, width, height, c);
             p1 = (1.0f - t) * p0 + t * p2;
 
-            output_buffer[(idx_y * width + idx_x) * CHANNELS + c] = (unsigned char)clamping((int)(p1 + 0.5f), 256);
+            output_buffer[output_idx + c] = (unsigned char)clamping((int)(p1 + 0.5f), 256);
         }
     }
 }
@@ -311,7 +317,7 @@ int main(int argc, char** argv) {
     // Uses cudaEvents to measure the kernel's execution time
     // Generates middle interpolated frame -- GPU
     CHECK(cudaEventRecord(start_gpu));
-    warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0);
+    warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0, blocks_x);
     CHECK(cudaEventRecord(end_gpu));
     CHECK(cudaGetLastError());
     // Tracks ending time

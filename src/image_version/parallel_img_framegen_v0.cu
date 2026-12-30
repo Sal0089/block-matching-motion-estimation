@@ -74,8 +74,8 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
     if (idx_x < width && idx_y < height){
 
         // Gets coordinates of the associated pixel
-        const int mb_x = idx_x / DIM_MACRO_BLOCK;
-        const int mb_y = idx_y / DIM_MACRO_BLOCK;
+        int mb_x = idx_x / DIM_MACRO_BLOCK;
+        int mb_y = idx_y / DIM_MACRO_BLOCK;
 
         // Pixels from frame0, output_frame, frame2
         float p0, p1, p2;
