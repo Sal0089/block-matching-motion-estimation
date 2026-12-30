@@ -78,7 +78,10 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
             best_dy = dy;
         }
     }
-
+    local_best[tid].sad = best_sad;
+    local_best[tid].distance = best_dist;
+    local_best[tid].dx = best_dx;
+    local_best[tid].dy = best_dy;
     __syncthreads(); // ensures that all thread have written the respective candidates in shared memory
 
     // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
