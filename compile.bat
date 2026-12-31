@@ -3,7 +3,7 @@ setlocal
 
 :: Configurazione compilatore
 set CC=gcc
-set CFLAGS=-O3 -I. -Ilibs
+set CFLAGS=-O2 -I. -Ilibs
 set NVCC=nvcc
 
 :: Percorsi

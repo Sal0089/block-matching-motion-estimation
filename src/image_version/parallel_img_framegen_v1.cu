@@ -109,8 +109,8 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
 
 __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height, int num_mb_x) {
     
-    int idx_x = blockIdx.x * blockDim.x + threadIdx.x;
-    int idx_y = blockIdx.y * blockDim.y + threadIdx.y;
+    const int idx_x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int idx_y = blockIdx.y * blockDim.y + threadIdx.y;
 
     if (idx_x < width && idx_y < height){
 
@@ -124,13 +124,13 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
         const float t = 0.5f;
 
         // idx of corrispondent motion vector
-        MotionVector mv = motion_vectors[mb_y * num_mb_x + mb_x];
+        const MotionVector mv = motion_vectors[mb_y * num_mb_x + mb_x];
         const float weight_f = (1.0f - t);
         const int output_idx = (idx_y * width + idx_x) * CHANNELS;
-        float target_x0 = idx_x - t * (float)mv.x;
-        float target_y0 = idx_y - t * (float)mv.y;
-        float target_x2 = idx_x + weight_f * (float)mv.x;
-        float target_y2 = idx_y + weight_f * (float)mv.y;
+        const float target_x0 = idx_x - t * (float)mv.x;
+        const float target_y0 = idx_y - t * (float)mv.y;
+        const float target_x2 = idx_x + weight_f * (float)mv.x;
+        const float target_y2 = idx_y + weight_f * (float)mv.y;
 
 
         // Performs bilinear interpolation for each channel
@@ -214,11 +214,10 @@ int main(int argc, char** argv) {
     dim3 grid_bm(blocks_x, blocks_y); // same structure of the frames
     size_t shared_mem_size = block_bm.x * sizeof(Candidate);
 
-    // TODO
     dim3 block_warp(warp_block_x, warp_block_y);
     dim3 grid_warp(
-        (blocks_x + block_warp.x - 1) / block_warp.x,
-        (blocks_y + block_warp.y - 1) / block_warp.y
+        (width0 + block_warp.x - 1) / block_warp.x,
+        (height0 + block_warp.y - 1) / block_warp.y
     );
 
     // Human eye detects variation in motion through luminance

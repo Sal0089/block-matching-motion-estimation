@@ -170,11 +170,10 @@ int main(int argc, char** argv) {
         (blocks_y + block_bm.y - 1) / block_bm.y
     );
 
-    // TODO
     dim3 block_warp(warp_block_x, warp_block_y);
     dim3 grid_warp(
-        (blocks_x + block_warp.x - 1) / block_warp.x,
-        (blocks_y + block_warp.y - 1) / block_warp.y
+        (width0 + block_warp.x - 1) / block_warp.x,
+        (height0 + block_warp.y - 1) / block_warp.y
     );
 
     // Human eye detects variation in motion through luminance
