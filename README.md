@@ -137,23 +137,22 @@ Queste osservazioni motivano la sperimentazione di diverse dimensioni dei blocch
 **8x4: utilizzo delle risorse**
 
 **8x4: configurazione di lancio e parallelismo**
-La configurazione iniziale prevede macroblocchi da 16x16 pixel e thread block bidimensionali da 16x16 thread.
+La configurazione iniziale prevede macroblocchi da 16x16 pixel e thread block bidimensionali da 8x4 thread.
 
 Per immagini di risoluzione 1920x1080 si ottengono:
 
 - 8160 macroblocchi;
 - 32 thread per blocco CUDA;
-- una griglia di 8x5 blocchi;
+- una griglia di x blocchi;
 - 255 blocchi CUDA complessivi.
 
 La NVIDIA Tesla T4 dispone di 40 SM e consente la residenza di un massimo di 32 warp per SM.
 
-Considerando che ciascun blocco CUDA contiene 8 warp e che vengono lanciati soltanto 40 blocchi, la quantità di parallelismo disponibile non consente di sfruttare pienamente la capacità di residenza dei warp della GPU.
+Considerando che ciascun blocco CUDA contiene 1 warp e che vengono lanciati 255 blocchi, rispetto al caso precedente ... .
 
-Tale limitazione è evidenziata dalla metrica Waves per SM, pari a 0.40
+La metrica Waves per SM è pari a 0.40 e ... 
 
-Queste osservazioni motivano la sperimentazione di diverse dimensioni dei blocchi CUDA e, successivamente, l'adozione di una decomposizione del problema a granularità più fine.
-
+Queste osservazioni ...
 
 #### Warping
 

@@ -55,7 +55,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
 
     // For more clarity the computation of the coordinates of the motion vectors have been separated in two substages
     for (int c = tid; c < num_candidates; c += num_threads) {
-        // 1: computes the coordinates of current candidate
+        // 1: computes the coordinates of current candidate into the search window
         int candidate_x = c % side;
         int candidate_y = c / side;
 
@@ -84,7 +84,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
     local_best[tid].dy = best_dy;
     __syncthreads(); // ensures that all thread have written the respective candidates in shared memory
 
-    // Use tree-based parallel reduction to lower the complexity from O(N^2) to O(log(N))
+    // Tree-based parallel reduction with O(log(N)) parallel steps
     for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
         if (tid < stride) {
             Candidate a = local_best[tid];
@@ -123,7 +123,7 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
         // weight
         const float t = 0.5f;
 
-        // idx of corrispondent motion vector
+        // idx of correspondent motion vector
         const MotionVector mv = motion_vectors[mb_y * num_mb_x + mb_x];
         const float weight_f = (1.0f - t);
         const int output_idx = (idx_y * width + idx_x) * CHANNELS;

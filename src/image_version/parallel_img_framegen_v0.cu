@@ -79,11 +79,11 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
 
         // Pixels from frame0, output_frame, frame2
         float p0, p1, p2;
-        // weight
-        float t = 0.5f;
+        float t = 0.5f; // weight
 
-        // idx of corrispondent motion vector
-        int mv_idx = mb_y * (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK + mb_x;
+        // Idx of correspondent motion vector
+        int num_mb_x = (width + DIM_MACRO_BLOCK - 1) / DIM_MACRO_BLOCK;
+        int mv_idx = mb_y * num_mb_x + mb_x;
         MotionVector mv = motion_vectors[mv_idx];
 
         // Performs bilinear interpolation for each channel
