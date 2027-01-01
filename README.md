@@ -64,24 +64,48 @@ TODO: Riportare i tempi di esecuzione della versione sequenziale, utilizzati com
 
 Riportare inoltre il confronto tra il frame interpolato e la ground truth (frame 1), accompagnato dal valore di PSNR.
 
-## Implementazione naive con CUDA C
-
-La prima implementazione parallela dell'algoritmo è contenuta nel file: `src/image_version/parallel_img_framegen_v0.cu`
+## Implementazione naive con CUDA C: `parallel_img_framegen_v0.cu`
 
 ### Block Matching
-Per la prima implementazione CUDA dell'algoritmo di block matching si è optato per un mapping thread-macroblocco,
-in quanto rappresenta la decomposizione più intuitiva del problema: elaborare i macroblocchi parallelamente
-anziché sequenzialmente.
-Dalla decomposizione del problema, considerando i parametri che sono stati scelti per la versione sequenziale, è emerso che le unità di lavoro per thread prevedono il calcolo di (2 * DIM_SEARCH_WINDOW + 1)^2 SAD, e quindi, con DIM_SEARCH_WINDOW pari a 63 si parla di 16129 SAD.
-Il numero di thread richiesti da questo mapping è pari a quello dei macroblocchi (DIM_MACRO_BLOCK = 16) e quindi date le immagini in input di risoluzione 1920x1080, si parla di 8160 macroblocchi 
 
-Per quanto riguarda la scelta della dimensione del blocco, si è inizialmente adottata una configurazione 16x16, corrispondente a 256 thread per blocco. Considerato il numero relativamente ridotto di unità di lavoro parallelizzate, si è successivamente deciso di sperimentare diverse configurazioni, anche con blocchi di dimensioni inferiori, così da aumentare il numero di thread block distribuibili sugli SM.
+#### Decomposizione del problema e mapping
 
-La configurazione che ha restituito i migliori risultati sperimentali è quella con blocchi 8x4. Nonostante presenti un'occupancy teorica inferiore rispetto alla configurazione 16x16 (50% contro 100%), consente di ottenere tempi di esecuzione inferiori.
+Per la prima implementazione CUDA dell'algoritmo di block matching si è optato per un mapping **thread-macroblocco**, in quanto rappresenta la decomposizione più intuitiva del problema: elaborare i macroblocchi parallelamente anziché sequenzialmente.
 
-Il codice della versione sequenziale è stato quindi adattato assegnando a ciascun thread CUDA la ricerca esaustiva del vettore di movimento associato al rispettivo macroblocco.
+Considerando i parametri scelti per la versione sequenziale:
 
-La logica di tie-breaking della versione sequenziale è stata mantenuta per garantire la confrontabilità dei risultati tra CPU e GPU.
+- Dimensione dei macroblocchi: `DIM_MACRO_BLOCK = 16`
+- Raggio della finestra di ricerca: `DIM_SEARCH_WINDOW = 63`
+- Risoluzione delle immagini: 1920x1080
+
+Ogni thread è responsabile del calcolo di `(2 * DIM_SEARCH_WINDOW + 1)^2 = 16129` SAD.
+
+Il numero di unità di lavoro indipendenti corrisponde al numero di macroblocchi, pari a **8160**, disposti in una matrice 120x68.
+
+La griglia CUDA bidimensionale viene quindi dimensionata sulla matrice dei macroblocchi, prevedendo un controllo sugli eventuali thread eccedenti.
+
+#### Dimensionamento dei blocchi CUDA
+
+Inizialmente si è adottata una configurazione 16x16, corrispondente a 256 thread per blocco. Dal profiling è emerso che tale configurazione, generando soltanto 40 blocchi CUDA e presentando un valore di `Waves per SM` pari a 0.25, non consentiva di sfruttare adeguatamente le risorse della GPU.
+
+Si è quindi deciso di sperimentare diverse configurazioni, anche con blocchi di dimensioni inferiori, così da aumentare il numero di thread block distribuibili sugli SM.
+
+| Configurazione | Thread per blocco | Grid size | Blocchi CUDA | Theoretical Occupancy |
+| :---: | ---: | :---: | ---: | ---: |
+| 16x16 | 256 | 8x5 | 40 | 100% |
+| 8x4 | 32 | 15x17 | 255 | 50% |
+
+La configurazione che ha restituito i migliori risultati nei test di tuning approfonditi è quella con blocchi **8x4**.
+
+Nonostante presenti un'occupancy teorica inferiore, consente di ottenere tempi di esecuzione inferiori. Inoltre, si adatta esattamente alle dimensioni della matrice dei macroblocchi, evitando il lancio di thread eccedenti.
+
+Si è pertanto scelto di utilizzare tale configurazione come riferimento per il successivo profiling.
+
+#### Adattamento del codice sequenziale
+
+Il codice della versione sequenziale è stato adattato assegnando a ciascun thread CUDA la ricerca esaustiva del vettore di movimento associato al rispettivo macroblocco.
+
+La logica di tie-breaking è stata mantenuta invariata per garantire la confrontabilità dei risultati tra CPU e GPU.
 
 ### Warping
 V0:
