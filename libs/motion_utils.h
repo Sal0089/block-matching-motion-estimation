@@ -11,12 +11,10 @@
     #define MOTION_HD
 #endif
 
-// This function replicates the pixel in the border of the image if the current coordinate (x/y) is less than 0 or greater than width/height
 MOTION_HD static inline int clamp(int coordinate, int max_len) {
-    max_len--;
-    return min(max(0, coordinate), max_len); // built-in CUDA, più veloce
+    int val = coordinate < 0 ? 0 : coordinate;
+    return val > (max_len - 1) ? (max_len - 1) : val;
 }
-
 MOTION_HD static inline float fclampf(float coordinate, int max_len) {
     max_len--;
     return fminf(fmaxf(0.0f, coordinate), (float)max_len); // built-in CUDA, più veloce

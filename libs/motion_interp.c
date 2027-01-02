@@ -143,7 +143,7 @@ void warping_cpu(unsigned char *start_frame, unsigned char * end_frame, MotionVe
                 // Weighted sum of the pixels with t as weight
                 p1 = (1.0f - t) * p0 + t * p2;
                 rounded_p1 = (int)(p1 + 0.5f);
-                output_buffer[(y * width + x) * CHANNELS + c] = (unsigned char)clamping(rounded_p1, 256);
+                output_buffer[(y * width + x) * CHANNELS + c] = (unsigned char)clamp(rounded_p1, 256);
             }
         }
     }
