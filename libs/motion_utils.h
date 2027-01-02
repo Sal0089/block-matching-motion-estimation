@@ -67,7 +67,7 @@ MOTION_HD static inline int compute_sad(unsigned char *frame0, unsigned char *fr
     return abs_dif;
 }
 
-__device__ static inline int compute_sad_v2(unsigned char *reference_block, unsigned char *search_window, int candidate_x, int candidate_y) {
+MOTION_HD static inline int compute_sad_v2(unsigned char *reference_block, unsigned char *search_window, int candidate_x, int candidate_y) {
     int abs_dif = 0;
 
     // Computes absolute difference
