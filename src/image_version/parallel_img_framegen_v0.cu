@@ -92,7 +92,7 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
             p2 = bilinear_interpolation(end_frame,   idx_x + (1.0f - t) * (float)mv.x, idx_y + (1.0f - t) * (float)mv.y, width, height, c);
             p1 = (1.0f - t) * p0 + t * p2;
 
-            output_buffer[(idx_y * width + idx_x) * CHANNELS + c] = (unsigned char)clamping((int)(p1 + 0.5f), 256);
+            output_buffer[(idx_y * width + idx_x) * CHANNELS + c] = (unsigned char)clamp((int)(p1 + 0.5f), 256);
         }
     }
 }

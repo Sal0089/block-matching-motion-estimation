@@ -6,7 +6,7 @@
 #include "motion_interp.h"
 #include "motion_utils.h"
 
-unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height) {
+unsigned char* rgb_to_gray(const unsigned char* rgba_frame, int width, int height) {
     size_t num_pixels = (size_t)width * height;
     unsigned char* gray_frame = malloc(num_pixels);
     if (!gray_frame) {
@@ -15,9 +15,9 @@ unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height
     }
 
     for (int i = 0; i < width * height; i++) {
-        int R = rgb_frame[i * CHANNELS];
-        int G = rgb_frame[i * CHANNELS + 1];
-        int B = rgb_frame[i * CHANNELS + 2];
+        int R = rgba_frame[i * CHANNELS];
+        int G = rgba_frame[i * CHANNELS + 1];
+        int B = rgba_frame[i * CHANNELS + 2];
         gray_frame[i] = (unsigned char)(0.299f * R + 0.587f * G + 0.114f * B); // luminance formula
     }
     return gray_frame;

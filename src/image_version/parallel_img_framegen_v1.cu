@@ -107,7 +107,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
     }
 }
 
-__global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame, MotionVector *motion_vectors, unsigned char *output_buffer, int width, int height, int num_mb_x) {
+__global__ void warping_gpu(cudaTextureObject_t tex_start, cudaTextureObject_t tex_end, MotionVector *__restrict__ motion_vectors, unsigned char *__restrict__ output_buffer, int width, int height, int num_mb_x) {
     
     const int idx_x = blockIdx.x * blockDim.x + threadIdx.x;
     const int idx_y = blockIdx.y * blockDim.y + threadIdx.y;
@@ -118,30 +118,38 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
         const int mb_x = idx_x / DIM_MACRO_BLOCK;
         const int mb_y = idx_y / DIM_MACRO_BLOCK;
 
-        // Pixels from frame0, output_frame, frame2
-        float p0, p1, p2;
         // weight
-        const float t = 0.5f;
+        const float t_i = 0.5f;
+        const float t_f = 1.0f - t_i;
 
         // idx of correspondent motion vector
         const MotionVector mv = motion_vectors[mb_y * num_mb_x + mb_x];
-        const float weight_f = (1.0f - t);
-        const int output_idx = (idx_y * width + idx_x) * CHANNELS;
-        const float target_x0 = idx_x - t * (float)mv.x;
-        const float target_y0 = idx_y - t * (float)mv.y;
-        const float target_x2 = idx_x + weight_f * (float)mv.x;
-        const float target_y2 = idx_y + weight_f * (float)mv.y;
 
+        // plus 0.5f to center the texel in non normalized texture coordinates
+        const float target_x0 = fmaf(-t_i, (float)mv.x, (float)idx_x + 0.5f);
+        const float target_y0 = fmaf(-t_i, (float)mv.y, (float)idx_y + 0.5f);
+        const float target_x2 = fmaf(t_f,  (float)mv.x, (float)idx_x + 0.5f);
+        const float target_y2 = fmaf(t_f,  (float)mv.y, (float)idx_y + 0.5f);
 
-        // Performs bilinear interpolation for each channel
-        for (int c = 0; c < CHANNELS; c++) {
-            p0 = bilinear_interpolation(start_frame, target_x0, target_y0, width, height, c);
-            p2 = bilinear_interpolation(end_frame,   target_x2, target_y2, width, height, c);
-            p1 = (1.0f - t) * p0 + t * p2;
+        // bilinear interpolation via HW
+        // interpolated pixels
+        const float4 c0 = tex2D<float4>(tex_start, target_x0, target_y0);
+        const float4 c2 = tex2D<float4>(tex_end,   target_x2, target_y2);
 
-            output_buffer[output_idx + c] = (unsigned char)clamping((int)(p1 + 0.5f), 256);
-        }
+        // interpolated color values
+        const float r = fmaf(fmaf(t_f, c0.x, t_i * c2.x), 255.0f, 0.5f);
+        const float g = fmaf(fmaf(t_f, c0.y, t_i * c2.y), 255.0f, 0.5f);
+        const float b = fmaf(fmaf(t_f, c0.z, t_i * c2.z), 255.0f, 0.5f);
+        const float a = fmaf(fmaf(t_f, c0.w, t_i * c2.w), 255.0f, 0.5f);
+        
+        ((uchar4 *)output_buffer)[idx_y * width + idx_x] = make_uchar4(
+            (unsigned char)fminf(fmaxf(r, 0.0f), 255.0f),
+            (unsigned char)fminf(fmaxf(g, 0.0f), 255.0f),
+            (unsigned char)fminf(fmaxf(b, 0.0f), 255.0f),
+            (unsigned char)fminf(fmaxf(a, 0.0f), 255.0f)
+        );
     }
+    return;
 }
 
 int main(int argc, char** argv) {
@@ -237,21 +245,44 @@ int main(int argc, char** argv) {
     }
 
     // Allocates memory on the device
-    unsigned char *d_prev_frame, *d_curr_frame, *d_prev_gray, *d_curr_gray, *d_interp_frame;
+    unsigned char *d_prev_gray, *d_curr_gray, *d_interp_frame;
+    cudaArray_t arr_start = NULL, arr_end = NULL;
+    cudaTextureObject_t tex_start = 0, tex_end = 0;
     MotionVector *d_motion_vectors;
 
-    CHECK(cudaMalloc((void **)&d_prev_frame, frame_size));
-    CHECK(cudaMalloc((void **)&d_curr_frame, frame_size));
     CHECK(cudaMalloc((void **)&d_prev_gray, gray_size));
     CHECK(cudaMalloc((void **)&d_curr_gray, gray_size));
     CHECK(cudaMalloc((void **)&d_interp_frame, frame_size));
     CHECK(cudaMalloc((void **)&d_motion_vectors, sizeof(MotionVector) * (size_t)blocks_x * blocks_y));
 
     // Transfers input data to device
-    CHECK(cudaMemcpy(d_prev_frame, starting_frame, frame_size, cudaMemcpyHostToDevice));
-    CHECK(cudaMemcpy(d_curr_frame, ending_frame, frame_size, cudaMemcpyHostToDevice));
     CHECK(cudaMemcpy(d_prev_gray, gray0, gray_size, cudaMemcpyHostToDevice));
     CHECK(cudaMemcpy(d_curr_gray, gray2, gray_size, cudaMemcpyHostToDevice));
+
+    cudaChannelFormatDesc tex_desc_ch = cudaCreateChannelDesc<uchar4>();
+    CHECK(cudaMallocArray(&arr_start, &tex_desc_ch, width0, height0));
+    CHECK(cudaMallocArray(&arr_end,   &tex_desc_ch, width0, height0));
+
+    const size_t row_pitch = (size_t)width0 * sizeof(uchar4);
+    CHECK(cudaMemcpy2DToArray(arr_start, 0, 0, starting_frame, row_pitch, row_pitch, height0, cudaMemcpyHostToDevice));
+    CHECK(cudaMemcpy2DToArray(arr_end,   0, 0, ending_frame,   row_pitch, row_pitch, height0, cudaMemcpyHostToDevice));
+
+    cudaResourceDesc res_desc;
+    memset(&res_desc, 0, sizeof(res_desc));
+    res_desc.resType = cudaResourceTypeArray;
+
+    cudaTextureDesc tex_desc;
+    memset(&tex_desc, 0, sizeof(tex_desc));
+    tex_desc.addressMode[0]   = cudaAddressModeClamp;
+    tex_desc.addressMode[1]   = cudaAddressModeClamp;
+    tex_desc.filterMode       = cudaFilterModeLinear;
+    tex_desc.readMode         = cudaReadModeNormalizedFloat;
+    tex_desc.normalizedCoords = 0;
+
+    res_desc.res.array.array = arr_start;
+    CHECK(cudaCreateTextureObject(&tex_start, &res_desc, &tex_desc, NULL));
+    res_desc.res.array.array = arr_end;
+    CHECK(cudaCreateTextureObject(&tex_end,   &res_desc, &tex_desc, NULL));
 
     /* BLOCK MATCHING ALGORITHM */
     // Uses cudaEvents to measure the kernel's execution time
@@ -316,7 +347,7 @@ int main(int argc, char** argv) {
     // Uses cudaEvents to measure the kernel's execution time
     // Generates middle interpolated frame -- GPU
     CHECK(cudaEventRecord(start_gpu));
-    warping_gpu<<<grid_warp, block_warp>>>(d_prev_frame, d_curr_frame, d_motion_vectors, d_interp_frame, width0, height0, blocks_x);
+    warping_gpu<<<grid_warp, block_warp>>>(tex_start, tex_end, d_motion_vectors, d_interp_frame, width0, height0, blocks_x);
     CHECK(cudaEventRecord(end_gpu));
     CHECK(cudaGetLastError());
     // Tracks ending time
@@ -372,8 +403,10 @@ int main(int argc, char** argv) {
     // Device cleanup
     CHECK(cudaEventDestroy(start_gpu));
     CHECK(cudaEventDestroy(end_gpu));
-    CHECK(cudaFree(d_prev_frame));
-    CHECK(cudaFree(d_curr_frame));
+    CHECK(cudaDestroyTextureObject(tex_start));
+    CHECK(cudaDestroyTextureObject(tex_end));
+    CHECK(cudaFreeArray(arr_start));
+    CHECK(cudaFreeArray(arr_end));
     CHECK(cudaFree(d_prev_gray));
     CHECK(cudaFree(d_curr_gray));
     CHECK(cudaFree(d_interp_frame));

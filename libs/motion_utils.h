@@ -3,6 +3,7 @@
 
 #include <stdlib.h>
 #include "motion_interp.h"
+#include <math.h>
 
 #ifdef __CUDACC__
     #define MOTION_HD __host__ __device__
@@ -10,35 +11,29 @@
     #define MOTION_HD
 #endif
 
-#define MAX(a, b) (((a) > (b)) ? (a) : (b))
-#define MIN(a, b) (((a) < (b)) ? (a) : (b))
-
 // This function replicates the pixel in the border of the image if the current coordinate (x/y) is less than 0 or greater than width/height
-MOTION_HD static inline int clamping(int coordinate, int max_len) {
+MOTION_HD static inline int clamp(int coordinate, int max_len) {
     max_len--;
-    return MIN(MAX(0, coordinate), max_len);
+    return min(max(0, coordinate), max_len); // built-in CUDA, più veloce
+}
+
+MOTION_HD static inline float fclampf(float coordinate, int max_len) {
+    max_len--;
+    return fminf(fmaxf(0.0f, coordinate), (float)max_len); // built-in CUDA, più veloce
 }
 
 // Performs bilinear interpolation at sub-pixel coordinates (target_x, target_y)
 MOTION_HD static inline float bilinear_interpolation(unsigned char *frame, float target_x, float target_y, int width, int height, int channel) {
     // Clamps floating-point coordinates within image boundaries
-    if (target_x < 0.0f) {
-        target_x = 0.0f;
-    } else if (target_x > (float)(width - 1)) {
-        target_x = (float)(width - 1);
-    }
+    target_x = fclampf(target_x, width);
 
-    if (target_y < 0.0f) {
-        target_y = 0.0f;
-    } else if (target_y > (float)(height - 1)) {
-        target_y = (float)(height - 1);
-    }
+    target_y = fclampf(target_y, height);
 
     // Integer coordinates of the 2x2 neighborhood around (target_x, target_y)
     int left_x   = (int)target_x;
     int top_y    = (int)target_y;
-    int right_x  = clamping(left_x + 1, width);
-    int bottom_y = clamping(top_y + 1, height);
+    int right_x  = clamp(left_x + 1, width);
+    int bottom_y = clamp(top_y + 1, height);
 
     // Fractional distances used as interpolation weights
     float weight_x = target_x - (float)left_x;
@@ -57,14 +52,14 @@ MOTION_HD static inline int compute_sad(unsigned char *frame0, unsigned char *fr
     int abs_dif = 0;
     // Computes absolute difference
     for (int j = 0; j < DIM_MACRO_BLOCK; j++) {
-        int y0 = clamping(by + j, height);
-        int y1 = clamping(by + dy + j, height);
+        int y0 = clamp(by + j, height);
+        int y1 = clamp(by + dy + j, height);
         int row0 = y0 * width;
         int row1 = y1 * width;
 
         for (int i = 0; i < DIM_MACRO_BLOCK; i++) {
-            int x0 = clamping(bx + i, width);
-            int x1 = clamping(bx + dx + i, width);
+            int x0 = clamp(bx + i, width);
+            int x1 = clamp(bx + dx + i, width);
 
             int p0 = frame0[row0 + x0];
             int p1 = frame1[row1 + x1];

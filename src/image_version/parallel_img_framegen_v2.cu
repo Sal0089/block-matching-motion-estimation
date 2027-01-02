@@ -32,15 +32,15 @@ typedef struct {
 
 __device__ static inline float bilinear_interpolation_v2(unsigned char *frame, float target_x, float target_y, int width, int height, int channel){
     // Clamps floating-point coordinates within image boundaries
-    target_x = clamping(target_x, width);
+    target_x = fclampf(target_x, width);
 
-    target_y = clamping(target_y, height);
+    target_y = fclampf(target_y, height);
 
     // Integer coordinates of the 2x2 neighborhood around (target_x, target_y)
     int left_x   = (int)target_x;
     int top_y    = (int)target_y;
-    int right_x  = clamping(left_x + 1, width);
-    int bottom_y = clamping(top_y + 1, height);
+    int right_x  = clamp(left_x + 1, width);
+    int bottom_y = clamp(top_y + 1, height);
 
     // Fractional distances used as interpolation weights
     float weight_x = target_x - (float)left_x;
@@ -158,13 +158,13 @@ __global__ void warping_gpu(unsigned char *start_frame, unsigned char *end_frame
 
 
         // Performs bilinear interpolation for each channel
-        #pragma unroll 3
+        #pragma unroll
         for (int c = 0; c < CHANNELS; c++) {
             p0 = bilinear_interpolation(start_frame, target_x0, target_y0, width, height, c);
             p2 = bilinear_interpolation(end_frame,   target_x2, target_y2, width, height, c);
             p1 = (1.0f - t) * p0 + t * p2;
 
-            output_buffer[output_idx + c] = (unsigned char)clamping((int)(p1 + 0.5f), 256);
+            output_buffer[output_idx + c] = (unsigned char)clamp((int)(p1 + 0.5f), 256);
         }
     }
 }

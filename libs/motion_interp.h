@@ -8,7 +8,7 @@
 #define DIM_SEARCH_WINDOW 63
 #define STANDARD          0
 #define BILINEAR          1
-#define CHANNELS          3
+#define CHANNELS          4
 
 // Motion Vector struct
 typedef struct {
@@ -20,7 +20,7 @@ typedef struct {
 extern "C" {
 #endif
 
-unsigned char* rgb_to_gray(const unsigned char* rgb_frame, int width, int height);
+unsigned char* rgb_to_gray(const unsigned char* rgba_frame, int width, int height);
 void print_motion_vectors(const MotionVector *motion_vectors, int blocks_x, int blocks_y);
 double compute_psnr(unsigned char *interp_frame, unsigned char *true_frame, int width, int height);
 void block_matching_cpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height);
