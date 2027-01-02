@@ -6,6 +6,7 @@
 
 #define DIM_MACRO_BLOCK   16
 #define DIM_SEARCH_WINDOW 63
+#define DIM_SEARCH_REGION (DIM_MACRO_BLOCK + 2 * DIM_SEARCH_WINDOW)
 #define STANDARD          0
 #define BILINEAR          1
 #define CHANNELS          4

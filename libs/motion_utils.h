@@ -67,6 +67,25 @@ MOTION_HD static inline int compute_sad(unsigned char *frame0, unsigned char *fr
     return abs_dif;
 }
 
+__device__ static inline int compute_sad_v2(unsigned char *reference_block, unsigned char *search_window, int candidate_x, int candidate_y) {
+    int abs_dif = 0;
+
+    // Computes absolute difference
+    for (int j = 0; j < DIM_MACRO_BLOCK; j++) {
+        int row0 = j * DIM_MACRO_BLOCK;
+        int row1 = (candidate_y + j) * DIM_SEARCH_REGION;
+
+        for (int i = 0; i < DIM_MACRO_BLOCK; i++) {
+            int p0 = reference_block[row0 + i];
+            int p1 = search_window[row1 + candidate_x + i];
+
+            abs_dif += abs(p0 - p1);
+        }
+    }
+
+    return abs_dif;
+}
+
 #undef MOTION_HD
 
 #endif

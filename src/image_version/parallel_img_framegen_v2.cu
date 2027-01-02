@@ -55,6 +55,7 @@ __device__ static inline float bilinear_interpolation_v2(unsigned char *frame, f
 }
 
 // Block matching parallel implementation: a thread block is mapped to a macroblock
+// In v2 we use shared memory to store the reference blocks and the search_tile for every thread block/macroblock
 __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *next_frame, MotionVector *motion_vectors, int width, int height) {
     // Determines thread idx (local)
     int tid = threadIdx.x;
@@ -74,8 +75,50 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
     int best_dx = 0;
     int best_dy = 0;
 
+    // Buffers used to store reusable data in shared memory
+    __shared__ unsigned char reference_block[DIM_MACRO_BLOCK * DIM_MACRO_BLOCK];
+    __shared__ unsigned char search_window[DIM_SEARCH_REGION * DIM_SEARCH_REGION];
+
+    // Cooperative loading of reference block
+    for (int i = tid; i < DIM_MACRO_BLOCK * DIM_MACRO_BLOCK; i += num_threads) {
+        // Local pixel coordinates inside the reference block
+        int local_x = i % DIM_MACRO_BLOCK;
+        int local_y = i / DIM_MACRO_BLOCK;
+
+        // Global pixel coordinates 
+        int global_x = clamp(pixel_x + local_x, width);
+        int global_y = clamp(pixel_y + local_y, height); 
+        
+        // Determines global linear index
+        int pixel_global_idx = global_y * width + global_x;
+
+        // Loads the assigned pixel into shared memory
+        reference_block[i] = curr_frame[pixel_global_idx];
+    }
+
+    // Cooperative loading of search region
+    for (int i = tid; i < DIM_SEARCH_REGION * DIM_SEARCH_REGION; i += num_threads) {
+        // Local pixel coordinates inside the search window
+        int local_x = i % DIM_SEARCH_REGION;
+        int local_y = i / DIM_SEARCH_REGION;
+
+        // Global pixel coordinates 
+        int sw_origin_x = pixel_x - DIM_SEARCH_WINDOW;
+        int sw_origin_y = pixel_y - DIM_SEARCH_WINDOW;
+        int global_x = clamp(sw_origin_x + local_x, width);
+        int global_y = clamp(sw_origin_y + local_y, height); 
+
+        // Determines global linear index
+        int pixel_global_idx = global_y * width + global_x;
+
+        // Loads the assigned pixel into shared memory
+        search_window[i] = next_frame[pixel_global_idx];
+    }
+
+    __syncthreads(); // waits for loading completion
+
     // Array of candidates to store the best one for each macroblock
-    extern __shared__ Candidate local_best[];
+    extern __shared__ Candidate local_best[];   
 
     // For more clarity the computation of the coordinates of the motion vectors have been separated in two substages
     for (int c = tid; c < num_candidates; c += num_threads) {
@@ -88,7 +131,7 @@ __global__ void block_matching_gpu(unsigned char *curr_frame, unsigned char *nex
         int dy = candidate_y - DIM_SEARCH_WINDOW;
 
         // Computes SAD for the related candidate
-        int sad = compute_sad(curr_frame, next_frame, pixel_x, pixel_y, dx, dy, width, height);
+        int sad = compute_sad_v2(reference_block, search_window, candidate_x, candidate_y);
 
         // If needed, updates thread-local minimum, eventually using same tie-breaking strategy as CPU
         int dist = dx * dx + dy * dy; // uses quadratic distance to avoid sqrt
