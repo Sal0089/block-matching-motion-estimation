@@ -86,6 +86,44 @@ MOTION_HD static inline int compute_sad_v2(unsigned char *reference_block, unsig
     return abs_dif;
 }
 
+MOTION_HD static inline int compute_sad_packed(const unsigned int *reference_words, const unsigned int *search_words, int candidate_x, int candidate_y) {
+
+    static_assert(DIM_MACRO_BLOCK % 4 == 0, "Macroblock side must be a multiple of 4");
+
+    int sad = 0;
+    int words_per_row = DIM_MACRO_BLOCK / 4;
+
+    for (int j = 0; j < DIM_MACRO_BLOCK; j++) {
+        // Determines the position and alignment of the candidate row
+        int base = (candidate_y + j) * DIM_SEARCH_REGION + candidate_x;
+        int word_idx = base / 4;
+        int shift = (base % 4) * 8;
+
+        unsigned int lo = search_words[word_idx];
+
+        for (int i = 0; i < words_per_row; i++) {
+            unsigned int hi = search_words[word_idx + i + 1];
+
+            // Reconstructs four consecutive candidate pixels
+            unsigned int candidate = (shift == 0) ? lo : (lo >> shift) | (hi << (32 - shift));
+
+            unsigned int reference = reference_words[j * words_per_row + i];
+
+            // Computes the SAD for the four packed pixels
+            #pragma unroll
+            for (int k = 0; k < 4; k++) {
+                int p0 = (reference >> (k * 8)) & 0xFF;
+                int p1 = (candidate >> (k * 8)) & 0xFF;
+                sad += abs(p0 - p1);
+            }
+
+            // Reuses the previously loaded word
+            lo = hi;
+        }
+    }
+    return sad;
+}
+
 #undef MOTION_HD
 
 #endif
