@@ -10,15 +10,13 @@
     #define MOTION_HD
 #endif
 
+#define max(a, b) (a > b ? a : b)
+#define min(a, b) (a < b ? a : b)
+
 // This function replicates the pixel in the border of the image if the current coordinate (x/y) is less than 0 or greater than width/height
 MOTION_HD static inline int clamping(int coordinate, int max_len) {
-    if (coordinate < 0) {
-        return 0;
-    } else if (coordinate >= max_len) {
-        return max_len - 1;
-    } else {
-        return coordinate;
-    }
+    max_len--;
+    return min(max(0, coordinate), max_len);
 }
 
 // Performs bilinear interpolation at sub-pixel coordinates (target_x, target_y)
